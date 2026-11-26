@@ -100,15 +100,15 @@ fun ReleasesScreen(
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        groups.forEach { (title, items) ->
+        groups.forEach { (title, rows) ->
             stickyHeader(key = "h-$title") {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
                     Text(title, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                     Spacer(Modifier.width(8.dp))
-                    Text("${items.size}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${rows.size}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            items(items) { u -> ReleaseRow(u, lib[titleKey(u.titolo)], today, onAdd) }
+            items(rows) { u -> ReleaseRow(u, lib[titleKey(u.titolo)], today, onAdd) }
         }
     }
 }

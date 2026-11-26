@@ -1,0 +1,248 @@
+package it.backlog.app.work
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import it.backlog.app.BacklogApp
+import it.backlog.app.MainActivity
+import it.backlog.app.data.Repo
+import it.backlog.core.CoverFinder
+import it.backlog.core.EsitoFonte
+import it.backlog.core.HowLongToBeat
+import it.backlog.core.Net
+import it.backlog.core.NetError
+import it.backlog.core.NintendoEu
+import it.backlog.core.Releases
+import it.backlog.core.Steam
+import it.backlog.core.UsciteData
+import it.backlog.core.titleKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
+
+/** Il lavoro "online" dell'app: tutto parte dal telefono verso le fonti pubbliche, senza server e senza costi. */
+class Updater(private val ctx: Context, private val repo: Repo) {
+    private val net = Net()
+    private val nintendo = NintendoEu(net)
+    private val steam = Steam(net)
+    private val hltb = HowLongToBeat(net)
+
+    private fun now() = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+    private fun ok(f: String, nota: String) = repo.setEsito(EsitoFonte(f, true, nota, now()))
+    private fun ko(f: String, e: Throwable) = repo.setEsito(EsitoFonte(f, false, why(e), now()))
+    private fun why(e: Throwable) = when {
+        e is NetError && e.code == 0 -> "sito non raggiungibile: controlla la connessione"
+        e is NetError && (e.code == 403 || e.code == 429) -> "il sito ha rifiutato le richieste (riprova più tardi)"
+        e is NetError -> "risposta inattesa (HTTP ${e.code})"
+        else -> "il sito ha cambiato formato: serve un aggiornamento dell'app"
+    }
+
+    /** Copertine, durate e dati mancanti dei giochi indicati (o di tutti quelli da completare). */
+    suspend fun enrich(ids: List<String>?, forceCover: Boolean = false, forceHltb: Boolean = false): String = withContext(Dispatchers.IO) {
+        val all = repo.allGames()
+        // Senza elenco: i giochi appena aggiunti o importati, più quelli la cui copertina non si era potuta scaricare.
+        val todo = if (ids != null) all.filter { it.id in ids }
+        else all.filter { it.daCompletare || (it.copertinaUrl == null && it.copertinaEsito != NOT_FOUND) }
+        if (todo.isEmpty()) return@withContext "niente da completare"
+        val finder = CoverFinder(net, repo.catalog(), nintendo, steam)
+        var cov = 0; var dur = 0; var hltbDown: Throwable? = null; var covDown = 0
+        for (g in todo) {
+            // 1) copertina
+            if (g.copertinaUrl == null || forceCover) {
+                when (val r = runCatching { finder.find(g) }.getOrElse { CoverFinder.Outcome.Failed("errore") }) {
+                    is CoverFinder.Outcome.Found -> { repo.update(g.id) { it.copy(copertinaUrl = r.url, copertinaEsito = r.fonte) }; cov++ }
+                    is CoverFinder.Outcome.NotInCatalog -> repo.update(g.id) { it.copy(copertinaEsito = NOT_FOUND) }
+                    is CoverFinder.Outcome.Failed -> { covDown++; repo.update(g.id) { it.copy(copertinaEsito = r.why) } }
+                }
+            }
+            // 2) dati da Steam per i giochi PC
+            val sid = g.steamId ?: if (g.piattaforma == "PC" || g.piattaforma == "Steam Deck") repo.catalog().exact(g.titolo, "PC")?.steamId else null
+            if (sid != null && (g.anno == null || g.sviluppatore.isEmpty() || g.genere.isEmpty())) {
+                runCatching { steam.details(sid) }.getOrNull()?.let { d ->
+                    repo.update(g.id) {
+                        it.copy(
+                            steamId = it.steamId ?: sid,
+                            anno = it.anno ?: d.anno,
+                            sviluppatore = it.sviluppatore.ifEmpty { d.sviluppatore.orEmpty() },
+                            genere = it.genere.ifEmpty { d.genere.orEmpty() },
+                        )
+                    }
+                }
+            }
+            // 3) durata e voto da HowLongToBeat
+            if (((g.hltb == null && (g.daCompletare || ids != null)) || forceHltb) && g.piattaforma != "Altro" && hltbDown == null) {
+                try {
+                    val r = hltb.find(g.titolo)
+                    if (r != null) {
+                        repo.update(g.id) { it.copy(hltb = r.hltb, stima = it.stima ?: r.hltb.storia?.let { s -> Math.round(s).toDouble() }) }
+                        dur++
+                    }
+                    delay(800)
+                } catch (e: Exception) { hltbDown = e }
+            }
+            repo.update(g.id) { it.copy(daCompletare = false) }
+        }
+        hltbDown?.let { ko("HowLongToBeat", it) } ?: ok("HowLongToBeat", "$dur durate aggiunte")
+        if (covDown > 0 && cov == 0) repo.setEsito(EsitoFonte("Copertine", false, "$covDown copertine non scaricabili: controlla la connessione", now()))
+        else ok("Copertine", "$cov copertine trovate")
+        "$cov copertine, $dur durate"
+    }
+
+    /** Aggiornamento completo: catalogo Nintendo, uscite, poi copertine e durate mancanti, infine notifiche wishlist. */
+    suspend fun weekly(): String = withContext(Dispatchers.IO) {
+        val today = LocalDate.now()
+        val msgs = ArrayList<String>()
+
+        // catalogo Nintendo (pesante: solo con rete non a consumo, cioè di solito il Wi-Fi)
+        if (!isMetered()) {
+            try {
+                val docs = nintendo.all("Nintendo Switch 2") + nintendo.all("Nintendo Switch")
+                if (docs.size >= 3000) {
+                    val n = repo.saveNintendoCatalog(docs)
+                    ok("Catalogo Nintendo", "$n giochi")
+                } else repo.setEsito(EsitoFonte("Catalogo Nintendo", false, "risposta troppo scarsa (${docs.size} giochi): tenuto il catalogo precedente", now()))
+            } catch (e: Exception) { ko("Catalogo Nintendo", e) }
+        } else repo.setEsito(EsitoFonte("Catalogo Nintendo", true, "rimandato: si aggiorna quando sei sul Wi-Fi", now()))
+
+        // uscite
+        val old = repo.loadUscite()
+        val fresh = ArrayList<it.backlog.core.Uscita>()
+        val refreshed = HashSet<String>()
+        try {
+            val r = Releases.fromNintendo(nintendo.releases(), today)
+            if (r.size >= 50) { fresh += r; refreshed += "Nintendo"; ok("Uscite Nintendo", "${r.size} giochi") }
+            else repo.setEsito(EsitoFonte("Uscite Nintendo", false, "risposta troppo scarsa: tenute le uscite precedenti", now()))
+        } catch (e: Exception) { ko("Uscite Nintendo", e) }
+        try {
+            val r = Releases.fromSteam(steam.upcoming())
+            if (r.size >= 30) { fresh += r; refreshed += "Steam"; ok("Uscite Steam", "${r.size} giochi") }
+            else repo.setEsito(EsitoFonte("Uscite Steam", false, "risposta troppo scarsa: tenute le uscite precedenti", now()))
+        } catch (e: Exception) { ko("Uscite Steam", e) }
+        if (refreshed.isNotEmpty()) {
+            val merged = Releases.merge(old.uscite, fresh, refreshed, today)
+            repo.saveUscite(UsciteData(today.toString(), merged))
+            msgs += "${merged.size} uscite"
+        }
+
+        msgs += enrich(null)
+        notifyWishlist(today)
+        msgs.joinToString(", ")
+    }
+
+    private fun isMetered(): Boolean =
+        (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+
+    /** Avvisa quando un gioco in wishlist esce nei prossimi 7 giorni (una volta sola per gioco e data). */
+    private suspend fun notifyWishlist(today: LocalDate) {
+        val usc = repo.loadUscite().uscite
+        val wl = repo.allGames().filter { it.wl }
+        if (wl.isEmpty()) return
+        val keys = wl.associateBy { titleKey(it.titolo) }
+        val done = repo.notificati.toMutableSet()
+        val lines = ArrayList<String>()
+        for (u in usc) {
+            if (u.precisione != "g") continue
+            val g = keys[titleKey(u.titolo)] ?: continue
+            val d = runCatching { LocalDate.parse(u.inizio) }.getOrNull() ?: continue
+            if (d.isBefore(today) || d.isAfter(today.plusDays(7))) continue
+            val tag = g.id + "@" + u.inizio
+            if (!done.add(tag)) continue
+            lines += "${g.titolo}: esce il ${d.format(DateTimeFormatter.ofPattern("dd/MM"))} (${u.piattaforme.joinToString("/")})"
+        }
+        if (lines.isEmpty()) return
+        repo.notificati = done
+        notify(ctx, if (lines.size == 1) "Un gioco della wishlist esce a breve" else "${lines.size} giochi della wishlist escono a breve", lines.joinToString("\n"))
+    }
+
+    companion object {
+        const val NOT_FOUND = "non trovata nei cataloghi"
+        const val WEEKLY = "aggiornamento-settimanale"
+        const val NOW = "aggiornamento-ora"
+        const val ENRICH = "completa-giochi"
+        private const val CHANNEL = "wishlist"
+
+        private val netOk = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+        fun schedule(ctx: Context) {
+            val req = PeriodicWorkRequestBuilder<UpdateWorker>(7, TimeUnit.DAYS, 1, TimeUnit.DAYS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
+                .setInitialDelay(1, TimeUnit.HOURS)
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(WEEKLY, ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+
+        fun runNow(ctx: Context) {
+            val req = OneTimeWorkRequestBuilder<UpdateWorker>().setConstraints(netOk).build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, req)
+        }
+
+        fun enrichSoon(ctx: Context, ids: List<String>? = null, forceCover: Boolean = false, forceHltb: Boolean = false) {
+            val req = OneTimeWorkRequestBuilder<EnrichWorker>()
+                .setConstraints(netOk)
+                .setInputData(workDataOf("ids" to ids?.toTypedArray(), "cover" to forceCover, "hltb" to forceHltb))
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(ENRICH, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+        }
+
+        fun notify(ctx: Context, title: String, text: String) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Wishlist e uscite", NotificationManager.IMPORTANCE_DEFAULT))
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+            val pi = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            val n = NotificationCompat.Builder(ctx, CHANNEL)
+                .setSmallIcon(it.backlog.app.R.drawable.ic_launcher_fg)
+                .setContentTitle(title)
+                .setContentText(text.lineSequence().first())
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            NotificationManagerCompat.from(ctx).notify(title.hashCode(), n)
+        }
+    }
+}
+
+class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as BacklogApp
+        return try {
+            Updater(app, app.repo).weekly(); Result.success()
+        } catch (e: Exception) { if (runAttemptCount < 2) Result.retry() else Result.failure() }
+    }
+}
+
+class EnrichWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as BacklogApp
+        val ids = inputData.getStringArray("ids")?.toList()
+        return try {
+            Updater(app, app.repo).enrich(ids, inputData.getBoolean("cover", false), inputData.getBoolean("hltb", false))
+            Result.success()
+        } catch (e: Exception) { if (runAttemptCount < 2) Result.retry() else Result.failure() }
+    }
+}
+

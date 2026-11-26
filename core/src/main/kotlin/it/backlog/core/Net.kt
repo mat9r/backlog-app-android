@@ -1,0 +1,72 @@
+package it.backlog.core
+
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** Errore di rete con il codice HTTP (0 = nessuna risposta), per poter dire all'utente cosa non ha funzionato. */
+class NetError(val code: Int, msg: String) : IOException(msg)
+
+const val BROWSER_UA =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+/** Accesso a internet condiviso da tutte le fonti. Le richieste partono dal telefono, come quelle di un browser. */
+class Net(val client: OkHttpClient = defaultClient()) {
+
+    fun get(url: String, headers: Map<String, String> = emptyMap()): String {
+        val rb = Request.Builder().url(url).header("User-Agent", BROWSER_UA).header("Accept-Language", "it-IT,it;q=0.9,en;q=0.8")
+        headers.forEach { (k, v) -> rb.header(k, v) }
+        return exec(rb.build())
+    }
+
+    fun postJson(url: String, json: String, headers: Map<String, String> = emptyMap()): String {
+        val rb = Request.Builder().url(url).header("User-Agent", BROWSER_UA)
+            .post(json.toRequestBody("application/json".toMediaType()))
+        headers.forEach { (k, v) -> rb.header(k, v) }
+        return exec(rb.build())
+    }
+
+    /** Primi byte di un file (per controllare che un'immagine esista davvero) oppure null se non c'è. */
+    fun probe(url: String): Probe? = try {
+        client.newCall(Request.Builder().url(url).header("User-Agent", BROWSER_UA).build()).execute().use { r ->
+            if (!r.isSuccessful) return null
+            val body = r.body ?: return null
+            val src = body.source()
+            val big = src.request(2001)
+            val head = src.buffer.snapshot(minOf(src.buffer.size, 600L).toInt()).toByteArray()
+            Probe(body.contentType()?.toString().orEmpty(), head, big)
+        }
+    } catch (e: IOException) { null }
+
+    private fun exec(req: Request): String {
+        try {
+            client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) throw NetError(r.code, "HTTP ${r.code} da ${req.url.host}")
+                return r.body?.string().orEmpty()
+            }
+        } catch (e: NetError) { throw e } catch (e: IOException) {
+            throw NetError(0, "${req.url.host} non raggiungibile (${e.javaClass.simpleName})")
+        }
+    }
+
+    companion object {
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+}
+
+class Probe(val type: String, val head: ByteArray, val atLeast2k: Boolean) {
+    val isImage: Boolean get() = atLeast2k && (type.startsWith("image/") || looksLikeImage())
+    private fun looksLikeImage(): Boolean {
+        if (head.size < 4) return false
+        val b0 = head[0].toInt() and 0xff; val b1 = head[1].toInt() and 0xff
+        return (b0 == 0xff && b1 == 0xd8) || (b0 == 0x89 && b1 == 0x50) || (b0 == 0x52 && b1 == 0x49) // JPEG, PNG, WEBP
+    }
+}

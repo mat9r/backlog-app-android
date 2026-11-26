@@ -1,0 +1,78 @@
+package it.backlog.app.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import it.backlog.core.Game
+import it.backlog.core.UsciteData
+import it.backlog.core.titleKey
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun WishlistScreen(games: List<Game>?, uscite: UsciteData?, onOpen: (String) -> Unit, onBought: (String) -> Unit, contentPadding: PaddingValues) {
+    val uri = LocalUriHandler.current
+    val today = LocalDate.now()
+    val rel = uscite?.uscite.orEmpty().filter { it.precisione != "tba" && it.inizio.isNotEmpty() }.associateBy { titleKey(it.titolo) }
+    val wl = games.orEmpty().filter { it.wl }
+        .map { it to rel[titleKey(it.titolo)] }
+        .sortedWith(compareBy({ it.second?.inizio ?: "9999" }, { it.first.titolo.lowercase() }))
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = contentPadding.calculateTopPadding() + 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize(),
+    ) {
+        item {
+            val tot = wl.sumOf { it.first.wlPrezzo ?: 0.0 }
+            Text(
+                if (wl.isEmpty()) "La wishlist è vuota: aggiungi giochi dalle Uscite o attiva \"In wishlist\" nella scheda di un gioco."
+                else "${wl.size} giochi" + (if (tot > 0) " · budget massimo ${String.format(Locale.ITALY, "%.0f", tot)} €" else "") +
+                    " · ti avviso quando uno esce nei prossimi 7 giorni",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        items(wl, key = { it.first.id }) { (g, u) ->
+            SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Cover(g.titolo, g.copertinaUrl, g.piattaforma, Modifier.width(60.dp).clickable { onOpen(g.id) }, small = true)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f).clickable { onOpen(g.id) }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(g.titolo, fontWeight = FontWeight.Bold)
+                        val d = u?.let { runCatching { LocalDate.parse(it.inizio) }.getOrNull() }
+                        val when_ = if (u == null || d == null) null else when {
+                            u.precisione == "g" && !d.isAfter(today) -> "Già uscito"
+                            u.precisione == "g" -> "Esce il " + d.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ITALIAN))
+                            else -> "Uscita: " + u.etichetta.ifEmpty { d.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ITALIAN)) }
+                        }
+                        Text(listOfNotNull(g.piattaforma, g.wlFormato.ifEmpty { null }, when_).joinToString(" · "), fontSize = 12.5.sp,
+                            color = if (d != null && d.isAfter(today) && d.isBefore(today.plusDays(8))) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        g.wlNegozio.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        g.wlPrezzo?.let { Text("max ${String.format(Locale.ITALY, "%.2f", it)} €", fontWeight = FontWeight.Bold) }
+                        if (g.wlLink.startsWith("http")) TextButton({ uri.openUri(g.wlLink) }) { Text("Apri") }
+                        OutlinedButton({ onBought(g.id) }) { Text("Comprato") }
+                    }
+                }
+            }
+        }
+    }
+}

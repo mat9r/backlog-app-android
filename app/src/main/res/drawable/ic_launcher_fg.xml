@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Scaffale di tre copertine con una spunta: il backlog. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.55"
+        android:pathData="M30,38h14a2,2 0 0 1 2,2v28a2,2 0 0 1 -2,2h-14a2,2 0 0 1 -2,-2v-28a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.8"
+        android:pathData="M47,34h14a2,2 0 0 1 2,2v32a2,2 0 0 1 -2,2h-14a2,2 0 0 1 -2,-2v-32a2,2 0 0 1 2,-2z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M64,38h14a2,2 0 0 1 2,2v28a2,2 0 0 1 -2,2h-14a2,2 0 0 1 -2,-2v-28a2,2 0 0 1 2,-2z" />
+    <path android:strokeColor="#3A4CD6" android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M65.5,54l4,4l7,-8" />
+    <path android:fillColor="#FFFFFF" android:pathData="M26,73h56v3h-56z" />
+</vector>

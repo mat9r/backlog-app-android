@@ -1,0 +1,35 @@
+package it.backlog.app
+
+import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import it.backlog.app.data.Repo
+import it.backlog.app.work.Updater
+import it.backlog.core.BROWSER_UA
+import okhttp3.OkHttpClient
+
+class BacklogApp : Application(), ImageLoaderFactory {
+    lateinit var repo: Repo
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        repo = Repo(this)
+        Updater.schedule(this)
+    }
+
+    /** Copertine: scaricate una volta e tenute in cache sul telefono (fino a 250 MB), così si vedono anche offline. */
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .okHttpClient {
+            OkHttpClient.Builder().addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().header("User-Agent", BROWSER_UA).build())
+            }.build()
+        }
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.2).build() }
+        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("copertine")).maxSizeBytes(250L * 1024 * 1024).build() }
+        .respectCacheHeaders(false)
+        .crossfade(true)
+        .build()
+}

@@ -1,0 +1,37 @@
+package it.backlog.core
+
+import java.text.Normalizer
+
+private val MARKS = Regex("\\p{Mn}+")
+private val NON_ALNUM = Regex("[^a-z0-9]+")
+private val TM = Regex("[™®©]")
+private val S2_EDITION = Regex("\\b(nintendo switch 2 edition|switch 2 edition)\\b")
+private val EDITIONS = Regex(
+    "\\b(nintendo switch 2 edition|switch 2 edition|nintendo switch edition|digital deluxe edition|complete edition|" +
+        "deluxe edition|definitive edition|ultimate edition|game of the year edition|goty edition|enhanced edition|" +
+        "tarnished edition|remastered|hd)\\b",
+)
+private val BRACKETS = Regex("\\[[^\\]]*]|\\([^)]*\\)")
+private val SPACES = Regex("\\s+")
+
+/** Minuscole, senza accenti né punteggiatura: "Pokémon: Leggende" -> "pokemon leggende". */
+fun fold(s: String?): String {
+    if (s.isNullOrEmpty()) return ""
+    val n = Normalizer.normalize(s, Normalizer.Form.NFD).replace(MARKS, "")
+    return n.lowercase().replace(NON_ALNUM, " ").trim()
+}
+
+/** Chiave per confrontare titoli tra cataloghi diversi (toglie ™ e "Switch 2 Edition"). */
+fun titleKey(s: String?): String =
+    fold(s?.replace(TM, "")).replace(S2_EDITION, "").replace(SPACES, " ").trim()
+
+/** Titolo "di base" per HowLongToBeat: senza edizioni, parentesi e simboli. */
+fun baseTitle(s: String?): String {
+    val noBr = (s ?: "").replace(BRACKETS, " ")
+    return fold(noBr.replace(TM, "")).replace(EDITIONS, " ").replace(SPACES, " ").trim()
+}
+
+fun cleanTitle(s: String): String = s.replace(TM, "").replace(' ', ' ').replace(SPACES, " ").trim()
+
+/** Le prime 4 cifre di una data o di un testo che contiene un anno plausibile. */
+fun yearOf(s: String?): Int? = s?.let { Regex("\\b(19[7-9]\\d|20\\d\\d)\\b").find(it)?.groupValues?.get(1)?.toInt() }

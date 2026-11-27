@@ -16,7 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,7 +80,7 @@ fun EditScreen(vm: MainViewModel, gameId: String?, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(if (isNew) "Nuovo gioco" else "Scheda del gioco") },
-                navigationIcon = { IconButton(onBack) { Icon(Icons.Filled.ArrowBack, "Indietro") } },
+                navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } },
                 actions = {
                     if (!isNew) IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Elimina") }
                     TextButton(

@@ -81,7 +81,7 @@ private val TABS = listOf("Panoramica", "Wiki", "Mappe", "Progressi", "Link")
 /** Guida di un gioco: Wikipedia, wiki del gioco, mappe interattive, checklist e obiettivi, link utili. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> Unit, onMap: (String, String) -> Unit) {
+fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> Unit, onMap: (String, String) -> Unit, onPersonalMap: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as BacklogApp
     val guide = app.guide
     val games by app.repo.games.collectAsState(initial = null)
@@ -110,7 +110,7 @@ fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> 
             when (tab) {
                 0 -> Overview(g, data, searching) { scope.launch { searching = true; runCatching { guide.ensureSources(g, force = true) }; searching = false } }
                 1 -> WikiTab(g, data, searching, onPage)
-                2 -> MapsTab(g, data, onMap)
+                2 -> MapsTab(g, data, onMap, onPersonalMap)
                 3 -> ProgressTab(g, data)
                 else -> LinksTab(g, data)
             }
@@ -272,9 +272,10 @@ private fun PageRow(title: String, snippet: String?, onClick: () -> Unit) {
 
 // ---------------------------------------------------------------- Mappe
 @Composable
-private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit) {
-    val guide = (LocalContext.current.applicationContext as BacklogApp).guide
-    val uri = LocalUriHandler.current
+private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, onPersonalMap: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val guide = (ctx.applicationContext as BacklogApp).guide
+    val scope = rememberCoroutineScope()
     val api = data.wikiApi
     var maps by remember(api) { mutableStateOf<List<String>?>(null) }
     var failed by remember(api) { mutableStateOf(false) }
@@ -284,27 +285,159 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit) {
             maps = r.getOrNull(); failed = r.isFailure
         }
     }
+    // creazione di una mappa personale
+    var chooser by remember { mutableStateOf(false) }
+    var wikiPicker by remember { mutableStateOf(false) }
+    var pendingUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingWiki by remember { mutableStateOf<MediaWiki.WikiImage?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var createErr by remember { mutableStateOf<String?>(null) }
+    val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { u ->
+        if (u != null) pendingUri = u
+    }
+    fun create(name: String) {
+        creating = true; createErr = null
+        val u = pendingUri; val w = pendingWiki
+        pendingUri = null; pendingWiki = null
+        scope.launch {
+            try { val pm = guide.createMap(g.id, name, u, w?.url); onPersonalMap(pm.id) }
+            catch (e: Exception) { createErr = "Non riesco a creare la mappa: " + if (w != null) "controlla la connessione." else "immagine non leggibile." }
+            creating = false
+        }
+    }
+    // Map Genie
+    var mgBusy by remember { mutableStateOf(false) }
+    var mgAsk by remember { mutableStateOf(false) }
+    var mgUrl by remember { mutableStateOf("") }
+
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // ---- mappe personali
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Le tue mappe", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                Button({ chooser = true }, enabled = !creating) { Text(if (creating) "Creo…" else "+ Nuova mappa") }
+            }
+            Hint("Su uno screenshot della mappa del gioco o su un'immagine della wiki: tieni premuto un punto per aggiungere boss, collezionabili, note…")
+            createErr?.let { Text(it, color = LocalPalette.current.danger, fontSize = 13.sp) }
+        }
+        items(data.mappe, key = { "pm" + it.id }) { pm ->
+            val f = data.trovati[pm.foundKey].orEmpty().size
+            PageRow(pm.nome, "${pm.segnaposti.size} segnaposti" + if (f > 0) " · $f trovati" else "") { onPersonalMap(pm.id) }
+        }
+        item { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }
+        // ---- mappe interattive della wiki
+        item { Text("Mappe interattive della wiki", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
         when {
-            api == null -> item { Hint("Le mappe interattive vengono dalla wiki del gioco: sceglila prima nella scheda Wiki.") }
+            api == null -> item { Hint("Vengono dalla wiki del gioco: sceglila nella scheda Wiki.") }
             failed -> item { Hint("Non riesco a leggere le mappe della wiki: controlla la connessione.") }
             maps == null -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Hint("Cerco le mappe…") } }
-            maps!!.isEmpty() -> item { Hint("Questa wiki non ha mappe interattive.") }
+            maps!!.isEmpty() -> item { Hint("Questa wiki non ha mappe interattive: puoi crearne una tua con \"+ Nuova mappa\", anche partendo da un'immagine della wiki.") }
             else -> items(maps!!) { t ->
                 val n = data.trovati[t].orEmpty().size
                 PageRow(t.substringAfter(':'), if (n > 0) "$n segnaposti trovati" else "Mappa interattiva") { onMap(api!!, t) }
             }
         }
+        item { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }
+        // ---- Map Genie
         item {
             SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Altre mappe", fontWeight = FontWeight.Bold)
-                    Hint("Siti come Map Genie hanno mappe molto complete, ma i loro termini non permettono di copiarle: si aprono nel browser.")
-                    OutlinedButton({ uri.openUri("https://www.google.com/search?q=" + NintendoEu.enc("${g.titolo} mappa interattiva")) }) { Text("Cerca una mappa interattiva") }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Map Genie", fontWeight = FontWeight.Bold)
+                    Hint("Mappe molto complete: si aprono dentro l'app con il sito originale, quindi restano il tuo account e i progressi salvati su Map Genie.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({
+                            val saved = data.mapGenie
+                            if (saved != null) openInApp(ctx, saved)
+                            else {
+                                mgBusy = true
+                                scope.launch {
+                                    val found = guide.findMapGenie(g.titolo)
+                                    mgBusy = false
+                                    if (found != null) { guide.update(g.id) { it.copy(mapGenie = found) }; openInApp(ctx, found) }
+                                    else { mgAsk = true; openInApp(ctx, "https://www.google.com/search?q=" + NintendoEu.enc("site:mapgenie.io ${g.titolo}")) }
+                                }
+                            }
+                        }, enabled = !mgBusy) { Text(if (mgBusy) "Cerco…" else "Apri Map Genie") }
+                        if (data.mapGenie != null) TextButton({ mgAsk = true; mgUrl = data.mapGenie.orEmpty() }) { Text("Cambia indirizzo") }
+                    }
+                    if (mgAsk) {
+                        Hint("Se hai trovato la pagina giusta, copiane l'indirizzo e incollalo qui: la prossima volta si apre subito.")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(mgUrl, { mgUrl = it.trim() }, placeholder = { Text("https://mapgenie.io/…") }, singleLine = true, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(8.dp))
+                            TextButton({
+                                val u = mgUrl
+                                scope.launch { guide.update(g.id) { it.copy(mapGenie = u) } }
+                                mgAsk = false
+                            }, enabled = mgUrl.startsWith("https://mapgenie.io/")) { Text("Salva") }
+                        }
+                    }
                 }
             }
         }
     }
+
+    if (chooser) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { chooser = false },
+        title = { Text("Nuova mappa") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Hint("Il modo migliore è uno screenshot della mappa del gioco (sulla console: tasto cattura, poi trasferiscilo sul telefono).")
+                OutlinedButton({ chooser = false; gallery.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.fillMaxWidth()) {
+                    Text("Screenshot o foto dalla galleria")
+                }
+                OutlinedButton({ chooser = false; wikiPicker = true }, Modifier.fillMaxWidth(), enabled = api != null) { Text("Immagine di mappa dalla wiki") }
+                if (api == null) Hint("Per le immagini della wiki scegli prima la wiki nella scheda Wiki.")
+            }
+        },
+        confirmButton = {}, dismissButton = { TextButton({ chooser = false }) { Text("Annulla") } },
+    )
+    if (wikiPicker && api != null) WikiImagePicker(api, onDismiss = { wikiPicker = false }) { img -> wikiPicker = false; pendingWiki = img }
+    if (pendingUri != null || pendingWiki != null) {
+        var name by remember { mutableStateOf(pendingWiki?.title?.substringBeforeLast('.')?.replace('_', ' ') ?: "Mappa ${data.mappe.size + 1}") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingUri = null; pendingWiki = null },
+            title = { Text("Nome della mappa") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("es. Hallownest, Zona 1…") }) },
+            confirmButton = { TextButton({ create(name.trim()) }) { Text("Crea") } },
+            dismissButton = { TextButton({ pendingUri = null; pendingWiki = null }) { Text("Annulla") } },
+        )
+    }
+}
+
+/** Griglia delle immagini di mappa trovate nella wiki. */
+@Composable
+private fun WikiImagePicker(api: String, onDismiss: () -> Unit, onPick: (MediaWiki.WikiImage) -> Unit) {
+    val guide = (LocalContext.current.applicationContext as BacklogApp).guide
+    var imgs by remember { mutableStateOf<List<MediaWiki.WikiImage>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(api) { val r = runCatching { guide.wikiMapImages(api) }; imgs = r.getOrNull(); failed = r.isFailure }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Immagini di mappe nella wiki") },
+        text = {
+            val l = imgs
+            when {
+                failed -> Hint("La wiki non risponde: controlla la connessione.")
+                l == null -> Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Hint("Cerco…") }
+                l.isEmpty() -> Hint("Nessuna immagine di mappa trovata in questa wiki.")
+                else -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    androidx.compose.foundation.lazy.grid.GridCells.Adaptive(120.dp), Modifier.heightIn(max = 460.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(l.size) { i ->
+                        val w = l[i]
+                        Column(Modifier.clickable { onPick(w) }) {
+                            AsyncImage(w.thumb, w.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().heightIn(min = 90.dp, max = 90.dp).clip(RoundedCornerShape(6.dp)))
+                            Text(w.title, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("${w.width}×${w.height}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text("Chiudi") } },
+    )
 }
 
 // ---------------------------------------------------------------- Progressi
@@ -409,7 +542,7 @@ private fun AchRow(a: SteamAchievements.Ach) {
 // ---------------------------------------------------------------- Link
 @Composable
 private fun LinksTab(g: Game, data: GuideData) {
-    val uri = LocalUriHandler.current
+    val ctx = LocalContext.current
     val guide = (LocalContext.current.applicationContext as BacklogApp).guide
     val enc = { s: String -> NintendoEu.enc(s) }
     var wikiUrl by remember(data.wikiApi, data.wikiTitle) { mutableStateOf<String?>(null) }
@@ -430,7 +563,7 @@ private fun LinksTab(g: Game, data: GuideData) {
         add("Discussioni su Reddit" to "https://www.reddit.com/search/?q=" + enc(g.titolo))
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(links) { (name, url) -> PageRow(name, url.removePrefix("https://").take(60)) { runCatching { uri.openUri(url) } } }
-        item { Hint("Questi link si aprono nel browser.") }
+        items(links) { (name, url) -> PageRow(name, url.removePrefix("https://").take(60)) { openInApp(ctx, url) } }
+        item { Hint("I siti si aprono dentro l'app, in una scheda di Chrome.") }
     }
 }

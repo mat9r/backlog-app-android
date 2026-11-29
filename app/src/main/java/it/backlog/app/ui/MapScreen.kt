@@ -3,6 +3,8 @@ package it.backlog.app.ui
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -24,6 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,54 +76,97 @@ import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
 import it.backlog.app.BacklogApp
+import it.backlog.app.data.GuideRepo
 import it.backlog.core.InteractiveMap
+import it.backlog.core.PersonalMap
 import kotlinx.coroutines.launch
+import java.util.UUID
 import kotlin.math.roundToInt
 
-private fun parseColor(s: String): Color = runCatching { Color(android.graphics.Color.parseColor(s.trim())) }.getOrDefault(Color(0xFFE3A008))
+fun parseColor(s: String): Color = runCatching { Color(android.graphics.Color.parseColor(s.trim())) }.getOrDefault(Color(0xFFE3A008))
 
-/** Mappa interattiva di una wiki Fandom, disegnata in modo nativo: zoom con due dita, tocco sui segnaposti, filtri e "trovato". */
+/** Da dove viene la mappa: dalla wiki (mappa interattiva Fandom) o dall'utente (mappa personale su un'immagine). */
+sealed interface MapSource {
+    data class Wiki(val title: String) : MapSource
+    data class Personal(val mapId: String) : MapSource
+}
+
+/**
+ * Mappa disegnata in modo nativo: zoom con due dita, tocco sui segnaposti, filtri per categoria e "trovato".
+ * Sulle mappe personali si tiene premuto un punto per aggiungere un segnaposto.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MapScreen(gameId: String, api: String, title: String, onBack: () -> Unit, onPage: (String) -> Unit) {
+fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit, onPage: (String) -> Unit) {
     val ctx = LocalContext.current
     val guide = (ctx.applicationContext as BacklogApp).guide
     val data by guide.data(gameId).collectAsState()
     val scope = rememberCoroutineScope()
-    var map by remember { mutableStateOf<InteractiveMap?>(null) }
+    val personal = (source as? MapSource.Personal)?.let { s -> data.mappe.firstOrNull { it.id == s.mapId } }
+    var wikiMap by remember { mutableStateOf<InteractiveMap?>(null) }
     var img by remember { mutableStateOf<ImageBitmap?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(api, title, retry) {
+    val imageUrl = if (source is MapSource.Personal) personal?.immagine else wikiMap?.imageUrl
+
+    LaunchedEffect(source, retry) {
         err = null
-        try {
-            val m = guide.map(api, title)
-            map = m
-            val req = ImageRequest.Builder(ctx).data(m.imageUrl).size(3000).allowHardware(false).allowRgb565(true).build()
-            val d = ctx.imageLoader.execute(req).drawable as? BitmapDrawable ?: error("immagine")
-            img = d.bitmap.asImageBitmap()
-        } catch (e: Exception) {
-            err = "Mappa non disponibile: controlla la connessione."
+        if (source is MapSource.Wiki) {
+            try { wikiMap = guide.map(api, source.title) } catch (e: Exception) { err = "Mappa non disponibile: controlla la connessione." }
         }
     }
-    val found = data.trovati[title].orEmpty().toSet()
+    LaunchedEffect(imageUrl, retry) {
+        val pm = personal
+        var url = imageUrl ?: return@LaunchedEffect
+        if (pm != null) url = guide.ensureMapImage(gameId, pm) ?: run { err = "L'immagine di questa mappa non c'è più (le immagini della galleria non sono nel backup)."; return@LaunchedEffect }
+        try {
+            val req = ImageRequest.Builder(ctx).data(url).size(4096).allowHardware(false).allowRgb565(true).build()
+            val d = ctx.imageLoader.execute(req).drawable as? BitmapDrawable ?: error("immagine")
+            img = d.bitmap.asImageBitmap()
+        } catch (e: Exception) { err = "Non riesco a caricare l'immagine della mappa." }
+    }
+
+    val m: InteractiveMap? = personal?.toInteractive() ?: wikiMap
+    val foundKey = when (source) { is MapSource.Personal -> personal?.foundKey ?: ""; is MapSource.Wiki -> source.title }
+    val found = data.trovati[foundKey].orEmpty().toSet()
     var hidden by remember { mutableStateOf(setOf<String>()) }
     var hideFound by remember { mutableStateOf(false) }
-    var sel by remember { mutableStateOf<InteractiveMap.Marker?>(null) }
+    var selId by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var editing by remember { mutableStateOf<InteractiveMap.Marker?>(null) }
+    var newCat by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val sel = m?.markers?.firstOrNull { it.id == selId }
+
+    fun toggleFound(id: String) = scope.launch {
+        guide.update(gameId) { d ->
+            val l = d.trovati[foundKey].orEmpty()
+            d.copy(trovati = d.trovati + (foundKey to if (id in l) l - id else l + id))
+        }
+    }
+    fun editMap(f: (PersonalMap) -> PersonalMap) { val pm = personal ?: return; scope.launch { guide.updateMap(gameId, pm.id, f) } }
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(map?.title ?: title.substringAfter(':'), maxLines = 1) },
+            title = { Text(m?.title ?: (source as? MapSource.Wiki)?.title?.substringAfter(':') ?: "Mappa", maxLines = 1) },
             navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } },
+            actions = {
+                if (personal != null) {
+                    IconButton({ rename = true }) { Icon(Icons.Filled.Edit, "Rinomina") }
+                    IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Elimina mappa") }
+                }
+            },
         )
     }) { pad ->
-        val m = map; val bmp = img
+        val bmp = img
         if (m == null || bmp == null) {
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (err != null) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (err != null) Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(err!!); OutlinedButton({ retry++ }) { Text("Riprova") }
-                } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(); Text("Scarico la mappa…", modifier = Modifier.padding(top = 10.dp))
+                } else if (source is MapSource.Personal && personal == null) Text("Mappa eliminata")
+                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(); Text("Carico la mappa…", modifier = Modifier.padding(top = 10.dp))
                 }
             }
             return@Scaffold
@@ -125,53 +174,141 @@ fun MapScreen(gameId: String, api: String, title: String, onBack: () -> Unit, on
         val cats = m.categories.associateBy { it.id }
         val visible = m.markers.filter { it.category !in hidden && !(hideFound && it.id in found) }
         Column(Modifier.padding(pad).fillMaxSize()) {
-            // filtri per categoria, con i trovati
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(hideFound, { hideFound = !hideFound }, label = { Text("Nascondi trovati") })
                 m.categories.forEach { c ->
                     val all = m.markers.count { it.category == c.id }
-                    if (all == 0) return@forEach
+                    if (all == 0 && personal == null) return@forEach
                     val got = m.markers.count { it.category == c.id && it.id in found }
                     FilterChip(
                         c.id !in hidden, { hidden = if (c.id in hidden) hidden - c.id else hidden + c.id },
                         leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(parseColor(c.color))) },
-                        label = { Text("${c.name} $got/$all") },
+                        label = { Text(if (all == 0) c.name else "${c.name} $got/$all") },
                     )
                 }
+                if (personal != null) FilterChip(false, { newCat = true }, label = { Text("+ Categoria") })
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                MapCanvas(m, bmp, visible, found, cats) { sel = it }
+                MapCanvas(m, bmp, visible, found, cats, onMarker = { selId = it.id }, onLongPress = if (personal != null) { fx: Double, fy: Double -> adding = fx to fy } else null)
                 Text(
-                    "${found.size}/${m.markers.size} trovati · due dita per lo zoom, doppio tocco per avvicinare",
+                    "${found.size}/${m.markers.size} trovati · " + if (personal != null) "tieni premuto per aggiungere un segnaposto" else "due dita per lo zoom, doppio tocco per avvicinare",
                     fontSize = 11.sp, color = Color.White,
                     modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x990F1118)).padding(horizontal = 8.dp, vertical = 3.dp),
                 )
                 sel?.let { mk ->
                     MarkerCard(
-                        mk, cats[mk.category], mk.id in found, api, guide,
-                        onClose = { sel = null },
-                        onFound = {
-                            scope.launch {
-                                guide.update(gameId) { d ->
-                                    val l = d.trovati[title].orEmpty()
-                                    d.copy(trovati = d.trovati + (title to if (mk.id in l) l - mk.id else l + mk.id))
-                                }
-                            }
-                        },
-                        onPage = onPage,
+                        mk, cats[mk.category], mk.id in found, api, guide, editable = personal != null,
+                        onClose = { selId = null }, onFound = { toggleFound(mk.id) }, onPage = onPage,
+                        onEdit = { editing = mk },
+                        onDelete = { selId = null; editMap { pm -> pm.copy(segnaposti = pm.segnaposti.filter { it.id != mk.id }) } },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
             }
-            Text("Mappa dalla wiki (licenza della wiki, di solito CC BY-SA)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+            Text(
+                if (personal != null) "Mappa personale" + if (personal.fonte.startsWith("http")) " · immagine dalla wiki (licenza della wiki)" else ""
+                else "Mappa dalla wiki (licenza della wiki, di solito CC BY-SA)",
+                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
         }
     }
+
+    // ---------- finestre delle mappe personali ----------
+    val pm = personal
+    if (pm != null) {
+        adding?.let { (fx, fy) ->
+            MarkerDialog(null, pm.categorie, onDismiss = { adding = null }) { title, cat, note ->
+                val mk = InteractiveMap.Marker("p" + UUID.randomUUID().toString().take(8), cat, fx, fy, title, note)
+                editMap { it.copy(segnaposti = it.segnaposti + mk) }
+                adding = null
+            }
+        }
+        editing?.let { mk ->
+            MarkerDialog(mk, pm.categorie, onDismiss = { editing = null }) { title, cat, note ->
+                editMap { p -> p.copy(segnaposti = p.segnaposti.map { if (it.id == mk.id) it.copy(title = title, category = cat, description = note) else it }) }
+                editing = null
+            }
+        }
+        if (newCat) CategoryDialog(onDismiss = { newCat = false }) { name, color ->
+            editMap { it.copy(categorie = it.categorie + InteractiveMap.Category("c" + UUID.randomUUID().toString().take(6), name, color)) }
+            newCat = false
+        }
+        if (rename) {
+            var t by remember { mutableStateOf(pm.nome) }
+            AlertDialog(
+                onDismissRequest = { rename = false }, title = { Text("Nome della mappa") },
+                text = { OutlinedTextField(t, { t = it }, singleLine = true) },
+                confirmButton = { TextButton({ editMap { it.copy(nome = t.trim().ifEmpty { it.nome }) }; rename = false }) { Text("Salva") } },
+                dismissButton = { TextButton({ rename = false }) { Text("Annulla") } },
+            )
+        }
+        if (confirmDelete) AlertDialog(
+            onDismissRequest = { confirmDelete = false }, title = { Text("Eliminare \"${pm.nome}\"?") },
+            text = { Text("Spariscono la mappa e i suoi ${pm.segnaposti.size} segnaposti.") },
+            confirmButton = { TextButton({ confirmDelete = false; scope.launch { guide.deleteMap(gameId, pm.id); onBack() } }) { Text("Elimina") } },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text("Annulla") } },
+        )
+    }
+}
+
+@Composable
+private fun MarkerDialog(
+    initial: InteractiveMap.Marker?, cats: List<InteractiveMap.Category>, onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit,
+) {
+    var title by remember { mutableStateOf(initial?.title.orEmpty()) }
+    var note by remember { mutableStateOf(initial?.description.orEmpty()) }
+    var cat by remember { mutableStateOf(initial?.category ?: cats.firstOrNull()?.id.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "Nuovo segnaposto" else "Modifica segnaposto") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cats.forEach { c ->
+                        FilterChip(cat == c.id, { cat = c.id }, label = { Text(c.name) },
+                            leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(parseColor(c.color))) })
+                    }
+                }
+                OutlinedTextField(note, { note = it }, label = { Text("Note (facoltative)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton({ onSave(title.trim().ifEmpty { cats.firstOrNull { it.id == cat }?.name ?: "Segnaposto" }, cat, note.trim()) }) { Text("Salva") } },
+        dismissButton = { TextButton(onDismiss) { Text("Annulla") } },
+    )
+}
+
+@Composable
+private fun CategoryDialog(onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var color by remember { mutableStateOf(PersonalMap.COLORS[6]) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nuova categoria") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Nome (es. Santuari)") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PersonalMap.COLORS.forEach { c ->
+                        Box(
+                            Modifier.size(26.dp).clip(CircleShape).background(parseColor(c))
+                                .border(if (c == color) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape).clickable { color = c },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ onSave(name.trim(), color) }, enabled = name.isNotBlank()) { Text("Aggiungi") } },
+        dismissButton = { TextButton(onDismiss) { Text("Annulla") } },
+    )
 }
 
 @Composable
 private fun MapCanvas(
     m: InteractiveMap, bmp: ImageBitmap, markers: List<InteractiveMap.Marker>, found: Set<String>,
     cats: Map<String, InteractiveMap.Category>, onMarker: (InteractiveMap.Marker) -> Unit,
+    onLongPress: ((Double, Double) -> Unit)?,
 ) {
     val dens = LocalDensity.current
     val r = with(dens) { 7.dp.toPx() }
@@ -191,11 +328,17 @@ private fun MapCanvas(
         Canvas(
             Modifier.fillMaxSize()
                 .pointerInput(bmp) { detectTransformGestures { c, pan, z, _ -> zoomAt(c, z); offset += pan } }
-                .pointerInput(bmp, markers) {
+                .pointerInput(bmp, markers, onLongPress != null) {
                     detectTapGestures(
                         onDoubleTap = { p -> zoomAt(p, 2f) },
                         onTap = { p ->
                             markers.minByOrNull { (pos(it) - p).getDistance() }?.takeIf { (pos(it) - p).getDistance() < hit }?.let(onMarker)
+                        },
+                        onLongPress = { p ->
+                            val cb = onLongPress ?: return@detectTapGestures
+                            val fx = ((p.x - offset.x) / (bmp.width * scale)).toDouble()
+                            val fy = ((p.y - offset.y) / (bmp.height * scale)).toDouble()
+                            if (fx in 0.0..1.0 && fy in 0.0..1.0) cb(fx, fy)
                         },
                     )
                 },
@@ -218,12 +361,12 @@ private fun MapCanvas(
 
 @Composable
 private fun MarkerCard(
-    mk: InteractiveMap.Marker, cat: InteractiveMap.Category?, isFound: Boolean, api: String, guide: it.backlog.app.data.GuideRepo,
-    onClose: () -> Unit, onFound: () -> Unit, onPage: (String) -> Unit, modifier: Modifier,
+    mk: InteractiveMap.Marker, cat: InteractiveMap.Category?, isFound: Boolean, api: String, guide: GuideRepo, editable: Boolean,
+    onClose: () -> Unit, onFound: () -> Unit, onPage: (String) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, modifier: Modifier,
 ) {
     val uri = LocalUriHandler.current
     var image by remember(mk.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(mk.id) { if (mk.image.isNotEmpty()) image = guide.fileUrl(api, mk.image) }
+    LaunchedEffect(mk.id) { if (mk.image.isNotEmpty() && api.isNotEmpty()) image = guide.fileUrl(api, mk.image) }
     Column(
         modifier.fillMaxWidth().padding(10.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)
             .heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(14.dp),
@@ -239,11 +382,15 @@ private fun MarkerCard(
         }
         image?.let { AsyncImage(it, mk.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp)) }
         if (mk.description.isNotEmpty()) Text(mk.description, fontSize = 14.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onFound) { Text(if (isFound) "✓ Trovato" else "Segna come trovato") }
-            if (mk.link.isNotEmpty()) OutlinedButton({
+            if (mk.link.isNotEmpty() && api.isNotEmpty()) OutlinedButton({
                 if (mk.link.startsWith("http")) runCatching { uri.openUri(mk.link) } else onPage(mk.link)
             }) { Text("Apri pagina") }
+            if (editable) {
+                OutlinedButton(onEdit) { Text("Modifica") }
+                TextButton(onDelete) { Text("Elimina", color = LocalPalette.current.danger) }
+            }
         }
     }
 }

@@ -103,3 +103,21 @@ class GuideTest {
         assertEquals(guide, r.guide)
     }
 }
+
+class PersonalMapTest {
+    @Test fun imagesAndPersonal() {
+        val o = JSON.parseToJsonElement("""{"query":{"pages":[
+          {"title":"File:Icon.png","index":1,"imageinfo":[{"url":"https://x/i.png","width":32,"height":32,"mime":"image/png"}]},
+          {"title":"File:Greenpath map.png","index":3,"imageinfo":[{"thumburl":"https://x/t.png","url":"https://x/g.png","width":2400,"height":1600,"mime":"image/png"}]},
+          {"title":"File:World Map.jpg","index":2,"imageinfo":[{"url":"https://x/w.jpg","width":4000,"height":3000,"mime":"image/jpeg"}]},
+          {"title":"File:Anim.gif","index":4,"imageinfo":[{"url":"https://x/a.gif","width":900,"height":900,"mime":"image/gif"}]}]}}""") as JsonObject
+        val imgs = MediaWiki.parseImages(o)
+        assertEquals(listOf("World Map.jpg", "Greenpath map.png"), imgs.map { it.title })
+        assertEquals("https://x/w.jpg", imgs[0].thumb)
+        val pm = PersonalMap("a", "Mia", "file:///m.jpg", segnaposti = listOf(InteractiveMap.Marker("1", "boss", 0.25, 0.5, "Hornet")))
+        val im = pm.toInteractive()
+        assertEquals(0.25, im.fx(im.markers[0])); assertEquals(0.5, im.fy(im.markers[0])); assertEquals(6, im.categories.size)
+        val d = GuideData(mappe = listOf(pm), mapGenie = "https://mapgenie.io/hollow-knight")
+        assertEquals(d, JSON.decodeFromString(GuideData.serializer(), JSON.encodeToString(GuideData.serializer(), d)))
+    }
+}

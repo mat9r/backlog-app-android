@@ -8,6 +8,9 @@ import it.backlog.core.GuideData
 import it.backlog.core.InteractiveMap
 import it.backlog.core.JSON
 import it.backlog.core.MediaWiki
+import it.backlog.core.PersonalMap
+import BROWSER_UA
+import it.backlog.core.baseTitle
 import it.backlog.core.Net
 import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
@@ -123,6 +126,56 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
     }
 
     suspend fun fileUrl(api: String, name: String): String? = withContext(Dispatchers.IO) { runCatching { wiki(api).fileUrl(name, 800) }.getOrNull() }
+
+    // ---------- mappe personali ----------
+    suspend fun wikiMapImages(api: String): List<MediaWiki.WikiImage> = withContext(Dispatchers.IO) { wiki(api).mapImages() }
+
+    /** Crea una mappa personale. [image] è uno screenshot della galleria oppure l'immagine della wiki da scaricare. */
+    suspend fun createMap(gameId: String, name: String, fromGallery: android.net.Uri?, fromWiki: String?): PersonalMap {
+        val id = "m" + java.util.UUID.randomUUID().toString().replace("-", "").take(10)
+        val file = when {
+            fromGallery != null -> MapImages.fromUri(ctx, fromGallery, id)
+            fromWiki != null -> MapImages.download(ctx, net.client, fromWiki, id)
+            else -> error("nessuna immagine")
+        }
+        val pm = PersonalMap(id, name.ifBlank { "Mappa" }, file, fonte = fromWiki ?: "galleria")
+        update(gameId) { it.copy(mappe = it.mappe + pm) }
+        return pm
+    }
+
+    suspend fun updateMap(gameId: String, mapId: String, f: (PersonalMap) -> PersonalMap) =
+        update(gameId) { d -> d.copy(mappe = d.mappe.map { if (it.id == mapId) f(it) else it }) }
+
+    suspend fun deleteMap(gameId: String, mapId: String) {
+        val pm = data(gameId).value.mappe.firstOrNull { it.id == mapId } ?: return
+        update(gameId) { d -> d.copy(mappe = d.mappe.filter { it.id != mapId }, trovati = d.trovati - pm.foundKey) }
+        MapImages.delete(pm.immagine)
+    }
+
+    /** Dopo un ripristino da backup l'immagine può mancare: se veniva dalla wiki la si riscarica. */
+    suspend fun ensureMapImage(gameId: String, pm: PersonalMap): String? {
+        if (MapImages.exists(pm.immagine)) return pm.immagine
+        if (!pm.fonte.startsWith("http")) return null
+        val f = runCatching { MapImages.download(ctx, net.client, pm.fonte, pm.id) }.getOrNull() ?: return null
+        updateMap(gameId, pm.id) { it.copy(immagine = f) }
+        return f
+    }
+
+    // ---------- Map Genie (si apre il loro sito, non si copia niente) ----------
+    /** Prova gli indirizzi più probabili della pagina del gioco su Map Genie. -> l'indirizzo che esiste, o null */
+    suspend fun findMapGenie(title: String): String? = withContext(Dispatchers.IO) {
+        val base = baseTitle(title)
+        val slugs = listOf(base, base.removePrefix("the legend of "), base.removePrefix("the "), baseTitle(title.split(':')[0]))
+            .map { s -> s.trim().replace(' ', '-') }.filter { s -> s.length >= 3 }.distinct().take(5)
+        for (sl in slugs) {
+            val url = "https://mapgenie.io/$sl"
+            val ok = runCatching {
+                net.client.newCall(okhttp3.Request.Builder().url(url).head().header("User-Agent", BROWSER_UA).build()).execute().use { r -> r.code == 200 }
+            }.getOrDefault(false)
+            if (ok) return@withContext url
+        }
+        null
+    }
 
     // ---------- obiettivi Steam ----------
     private val achCache = ConcurrentHashMap<String, Pair<Long, List<SteamAchievements.Ach>>>()

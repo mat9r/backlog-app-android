@@ -30,6 +30,7 @@ import it.backlog.app.ui.SteamUi
 import it.backlog.app.ui.UpdateBanner
 import it.backlog.app.ui.GuideScreen
 import it.backlog.app.ui.MapScreen
+import it.backlog.app.ui.MapSource
 import it.backlog.app.ui.WikiPageScreen
 import android.net.Uri
 import it.backlog.app.ui.UpdateUiState
@@ -86,6 +87,7 @@ private val TABS = listOf(
 @Composable
 private fun App(vm: MainViewModel = viewModel()) {
     val nav = rememberNavController()
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as BacklogApp
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) }
     NavHost(nav, startDestination = "main") {
@@ -104,7 +106,11 @@ private fun App(vm: MainViewModel = viewModel()) {
         )
         composable("guida/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
             val id = e.arguments?.getString("id").orEmpty()
-            GuideScreen(id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) }, onMap = { a, t -> nav.navigate(mapRoute(id, a, t)) })
+            GuideScreen(
+                id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) },
+                onMap = { a, t -> nav.navigate(mapRoute(id, a, t)) },
+                onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") },
+            )
         }
         composable("wiki/{id}?api={api}&t={t}", arguments = guideArgs) { e ->
             val id = e.arguments?.getString("id").orEmpty(); val api = e.arguments?.getString("api").orEmpty()
@@ -112,7 +118,12 @@ private fun App(vm: MainViewModel = viewModel()) {
         }
         composable("mappa/{id}?api={api}&t={t}", arguments = guideArgs) { e ->
             val id = e.arguments?.getString("id").orEmpty(); val api = e.arguments?.getString("api").orEmpty()
-            MapScreen(id, api, e.arguments?.getString("t").orEmpty(), onBack = { nav.popBackStack() }, onPage = { t -> nav.navigate(wikiRoute(id, api, t)) })
+            MapScreen(id, api, MapSource.Wiki(e.arguments?.getString("t").orEmpty()), onBack = { nav.popBackStack() }, onPage = { t -> nav.navigate(wikiRoute(id, api, t)) })
+        }
+        composable("mappamia/{id}?m={m}", arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("m") { type = NavType.StringType; defaultValue = "" })) { e ->
+            val id = e.arguments?.getString("id").orEmpty()
+            val api = app.guide.data(id).value.wikiApi.orEmpty()
+            MapScreen(id, api, MapSource.Personal(e.arguments?.getString("m").orEmpty()), onBack = { nav.popBackStack() }, onPage = { t -> if (api.isNotEmpty()) nav.navigate(wikiRoute(id, api, t)) })
         }
     }
 }

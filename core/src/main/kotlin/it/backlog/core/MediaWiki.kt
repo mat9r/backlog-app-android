@@ -77,6 +77,18 @@ class MediaWiki(private val net: Net, val api: String) {
         return info.s("thumburl").ifEmpty { info.s("url") }.ifEmpty { null }
     }
 
+    data class WikiImage(val title: String, val thumb: String, val url: String, val width: Int, val height: Int)
+
+    /**
+     * Immagini di mappe caricate sulla wiki (molte wiki senza mappe interattive hanno le mappe delle zone come immagini):
+     * si usano come base per una mappa personale.
+     */
+    fun mapImages(extra: String = ""): List<WikiImage> {
+        val q = "map OR mappa OR karte OR carte OR mapa" + if (extra.isNotBlank()) " $extra" else ""
+        val o = call("action=query&generator=search&gsrnamespace=6&gsrlimit=50&gsrsearch=${NintendoEu.enc(q)}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=360")
+        return parseImages(o)
+    }
+
     /** Mappe interattive di Fandom (spazio dei nomi "Map"). */
     fun maps(): List<String> {
         val nsO = call("action=query&meta=siteinfo&siprop=namespaces")
@@ -99,6 +111,19 @@ class MediaWiki(private val net: Net, val api: String) {
 
     companion object {
         val HEADERS = mapOf("Api-User-Agent" to "IlMioBacklog/0.1 (app Android)")
+
+        fun parseImages(o: JsonObject): List<WikiImage> {
+            val pages = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            return pages.sortedBy { (it["index"] as? JsonPrimitive)?.intOrNull ?: 999 }.mapNotNull { p ->
+                val info = (p["imageinfo"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return@mapNotNull null
+                val mime = info.s("mime")
+                val w = (info["width"] as? JsonPrimitive)?.intOrNull ?: 0
+                val h = (info["height"] as? JsonPrimitive)?.intOrNull ?: 0
+                // solo immagini vere e abbastanza grandi da servire come mappa (niente icone né animazioni)
+                if (!(mime == "image/png" || mime == "image/jpeg" || mime == "image/webp") || maxOf(w, h) < 500) return@mapNotNull null
+                WikiImage(p.s("title").substringAfter(':'), info.s("thumburl").ifEmpty { info.s("url") }, info.s("url"), w, h)
+            }
+        }
         private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content.orEmpty()
 
         fun fandom(id: String): String {

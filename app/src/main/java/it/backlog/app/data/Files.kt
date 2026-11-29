@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.exifinterface.media.ExifInterface
 import it.backlog.core.exportBackup
+import it.backlog.core.BROWSER_UA
 import it.backlog.app.BacklogApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -86,4 +87,40 @@ object LocalCovers {
     fun delete(url: String?) {
         if (isLocal(url)) runCatching { File(url!!.removePrefix("file://")).delete() }
     }
+}
+
+/** Immagini delle mappe personali: copiate nella memoria dell'app (così restano anche se cancelli lo screenshot). */
+object MapImages {
+    private const val MAX = 4096
+    fun dir(ctx: Context) = File(ctx.filesDir, "mappe").apply { mkdirs() }
+
+    /** Screenshot o foto dalla galleria. -> "file://…" */
+    suspend fun fromUri(ctx: Context, src: Uri, id: String): String = withContext(Dispatchers.IO) {
+        val cr = ctx.contentResolver
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        cr.openInputStream(src)!!.use { BitmapFactory.decodeStream(it, null, opts) }
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / sample > MAX) sample *= 2
+        val bmp0 = cr.openInputStream(src)!!.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+            ?: error("Immagine non leggibile")
+        val rot = runCatching { cr.openInputStream(src)!!.use { ExifInterface(it).rotationDegrees } }.getOrDefault(0)
+        val bmp = if (rot != 0) Bitmap.createBitmap(bmp0, 0, 0, bmp0.width, bmp0.height, Matrix().apply { postRotate(rot.toFloat()) }, true) else bmp0
+        val f = File(dir(ctx), "$id.jpg")
+        f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        "file://" + f.absolutePath
+    }
+
+    /** Immagine della wiki, scaricata una volta e tenuta nell'app (si vede anche offline). */
+    suspend fun download(ctx: Context, client: okhttp3.OkHttpClient, url: String, id: String): String = withContext(Dispatchers.IO) {
+        val ext = url.substringBefore('?').substringAfterLast('.', "png").lowercase().take(4).filter { it.isLetter() }.ifEmpty { "png" }
+        val f = File(dir(ctx), "$id.$ext")
+        client.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", BROWSER_UA).build()).execute().use { r ->
+            if (!r.isSuccessful) error("HTTP ${r.code}")
+            f.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
+        }
+        "file://" + f.absolutePath
+    }
+
+    fun exists(url: String) = !url.startsWith("file://") || File(url.removePrefix("file://")).exists()
+    fun delete(url: String) { if (url.startsWith("file://")) runCatching { File(url.removePrefix("file://")).delete() } }
 }

@@ -9,7 +9,7 @@ import it.backlog.core.InteractiveMap
 import it.backlog.core.JSON
 import it.backlog.core.MediaWiki
 import it.backlog.core.PersonalMap
-import BROWSER_UA
+import it.backlog.core.BROWSER_UA
 import it.backlog.core.baseTitle
 import it.backlog.core.Net
 import it.backlog.core.SteamAchievements

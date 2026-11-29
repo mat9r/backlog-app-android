@@ -2,6 +2,9 @@ package it.backlog.app.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +60,8 @@ private val ORDINI = listOf("recenti" to "Aggiunti di recente", "titolo" to "Tit
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
-    games: List<Game>?, enriching: Boolean, onOpen: (String) -> Unit, onStato: (String, String) -> Unit,
+    games: List<Game>?, enriching: Boolean, onOpen: (String) -> Unit,
+    selected: Set<String>?, onSelected: (Set<String>?) -> Unit, onVisible: (List<String>) -> Unit,
     contentPadding: PaddingValues,
 ) {
     var q by rememberSaveable { mutableStateOf("") }
@@ -80,6 +84,7 @@ fun LibraryScreen(
                 else -> s.sortedByDescending { it.aggiunto }
             }
         }.toList()
+    androidx.compose.runtime.LaunchedEffect(filtered) { onVisible(filtered.map { it.id }) }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(118.dp),
@@ -126,7 +131,14 @@ fun LibraryScreen(
                 }
             }
         }
-        items(filtered, key = { it.id }) { g -> GameCard(g, onOpen, onStato) }
+        items(filtered, key = { it.id }) { g ->
+            val sel = selected
+            GameCard(
+                g, isSelected = sel?.contains(g.id) == true, selecting = sel != null,
+                onClick = { if (sel == null) onOpen(g.id) else onSelected(if (g.id in sel) sel - g.id else sel + g.id) },
+                onLong = { onSelected((sel ?: emptySet()) + g.id) },
+            )
+        }
     }
 }
 
@@ -180,14 +192,14 @@ fun <T> MenuButton(label: String, options: List<T>, show: (T) -> String, onPick:
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GameCard(g: Game, onOpen: (String) -> Unit, onStato: (String, String) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
+private fun GameCard(g: Game, isSelected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
     val s = g.statoEnum
+    val accent = MaterialTheme.colorScheme.primary
     Column(
-        Modifier.combinedClickable(onClick = { onOpen(g.id) }, onLongClick = { menu = true }),
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLong),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box {
+        Box(if (isSelected) Modifier.border(3.dp, accent, RoundedCornerShape(11.dp)).padding(3.dp) else Modifier) {
             Cover(g.titolo, g.copertinaUrl, g.piattaforma, Modifier.fillMaxWidth())
             StatusPill(s, Modifier.padding(6.dp))
             if (g.wl) Text("★ wishlist", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF2A1D00),
@@ -199,11 +211,12 @@ private fun GameCard(g: Game, onOpen: (String) -> Unit, onStato: (String, String
                     Box(Modifier.fillMaxWidth(f).height(5.dp).background(LocalPalette.current.play.fg))
                 }
             }
-            DropdownMenu(menu, { menu = false }) {
-                Stato.entries.forEach { o ->
-                    DropdownMenuItem(text = { Text((if (o == s) "✓ " else "") + o.label) }, onClick = { onStato(g.id, o.key); menu = false })
-                }
-            }
+            if (selecting) Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(26.dp).clip(CircleShape)
+                    .background(if (isSelected) accent else androidx.compose.ui.graphics.Color(0x730F1118))
+                    .border(2.dp, androidx.compose.ui.graphics.Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { if (isSelected) Text("✓", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
         }
         Text(g.titolo, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(

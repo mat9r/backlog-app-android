@@ -58,9 +58,23 @@ class Repo(private val ctx: Context) {
     private fun Game.row() = GameRow(id, titolo, toJson(), System.currentTimeMillis())
 
     // ---------- impostazioni ----------
+    private val _obiettivo = MutableStateFlow(prefs.getInt("obiettivo", 0))
+    val obiettivoFlow: StateFlow<Int> = _obiettivo.asStateFlow()
     var obiettivo: Int
-        get() = prefs.getInt("obiettivo", 0)
-        set(v) { prefs.edit().putInt("obiettivo", v).apply() }
+        get() = _obiettivo.value
+        set(v) { prefs.edit().putInt("obiettivo", v).apply(); _obiettivo.value = v }
+
+    /** Cartella del backup automatico (indirizzo del documento ad albero), null = disattivato. */
+    var backupFolder: String?
+        get() = prefs.getString("backupFolder", null)
+        set(v) { prefs.edit().putString("backupFolder", v).apply(); _backupInfo.value = info() }
+    var lastAutoBackup: String?
+        get() = prefs.getString("lastAutoBackup", null)
+        set(v) { prefs.edit().putString("lastAutoBackup", v).apply(); _backupInfo.value = info() }
+    data class BackupInfo(val folder: String?, val last: String?)
+    private fun info() = BackupInfo(prefs.getString("backupFolder", null), prefs.getString("lastAutoBackup", null))
+    private val _backupInfo = MutableStateFlow(info())
+    val backupInfo: StateFlow<BackupInfo> = _backupInfo.asStateFlow()
 
     private val _esiti = MutableStateFlow(loadEsiti())
     val esiti: StateFlow<List<EsitoFonte>> = _esiti.asStateFlow()

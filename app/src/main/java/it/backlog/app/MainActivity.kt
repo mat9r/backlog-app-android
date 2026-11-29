@@ -14,6 +14,20 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
+import it.backlog.app.ui.BulkAction
+import it.backlog.app.ui.PickDialog
+import it.backlog.app.ui.SelectionBar
+import it.backlog.app.ui.StatsScreen
+import it.backlog.app.ui.apply
+import it.backlog.app.ui.label
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -58,6 +72,7 @@ private val TABS = listOf(
     Tab("libreria", "Libreria", Icons.Filled.Home),
     Tab("uscite", "Uscite", Icons.Filled.DateRange),
     Tab("wishlist", "Wishlist", Icons.Filled.ShoppingCart),
+    Tab("statistiche", "Statistiche", Icons.Filled.Star),
     Tab("impostazioni", "Impostazioni", Icons.Filled.Settings),
 )
 
@@ -86,19 +101,41 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
     val esiti by vm.esiti.collectAsState()
     val updating by vm.updating.collectAsState()
     val enriching by vm.enriching.collectAsState()
-    val msg by vm.message.collectAsState()
+    val msg by vm.msg.collectAsState()
+    val obiettivo by vm.obiettivo.collectAsState()
+    val backupInfo by vm.backupInfo.collectAsState()
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(msg) { msg?.let { snack.showSnackbar(it); vm.message.value = null } }
+    LaunchedEffect(msg) {
+        val m = msg ?: return@LaunchedEffect
+        val r = snack.showSnackbar(m.text, actionLabel = if (m.undo != null) "Annulla" else null, withDismissAction = m.undo != null)
+        if (r == SnackbarResult.ActionPerformed) m.undo?.invoke()
+        if (vm.msg.value === m) vm.msg.value = null
+    }
     val open: (String) -> Unit = { id -> root.navigate("gioco/$id") }
+    var selected by remember { mutableStateOf<Set<String>?>(null) }
+    var visible by remember { mutableStateOf<List<String>>(emptyList()) }
+    var picking by remember { mutableStateOf(false) }
+    BackHandler(enabled = selected != null) { selected = null }
+    LaunchedEffect(current) { if (current != "libreria") selected = null }
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(title = {
-                Text(if (current == "libreria") "Il mio Backlog" else TABS.first { it.route == current }.label, fontWeight = FontWeight.Bold)
-            })
+            CenterAlignedTopAppBar(
+                title = { Text(if (current == "libreria") "Il mio Backlog" else TABS.first { it.route == current }.label, fontWeight = FontWeight.Bold) },
+                actions = {
+                    if (current == "libreria" && selected == null) IconButton({ picking = true }) { Icon(Icons.Filled.PlayArrow, "Cosa gioco adesso?") }
+                },
+            )
         },
         bottomBar = {
-            NavigationBar {
+            val sel = selected
+            if (sel != null) SelectionBar(
+                count = sel.size, onAll = { selected = visible.toSet() }, onClose = { selected = null },
+                onAction = { a ->
+                    if (a is BulkAction.Delete) vm.deleteMany(sel) else vm.updateMany(sel, a.label()) { g -> a.apply(g) }
+                    selected = null
+                },
+            ) else NavigationBar {
                 TABS.forEach { t ->
                     NavigationBarItem(
                         selected = current == t.route,
@@ -108,22 +145,31 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
                                 launchSingleTop = true; restoreState = true
                             }
                         },
-                        icon = { Icon(t.icon, null) }, label = { Text(t.label) },
+                        icon = { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1, fontSize = androidx.compose.ui.unit.TextUnit(10.5f, androidx.compose.ui.unit.TextUnitType.Sp)) },
                     )
                 }
             }
         },
         floatingActionButton = {
-            if (current == "libreria") FloatingActionButton({ root.navigate("gioco/nuovo") }) { Icon(Icons.Filled.Add, "Aggiungi gioco") }
+            if (current == "libreria" && selected == null) FloatingActionButton({ root.navigate("gioco/nuovo") }) { Icon(Icons.Filled.Add, "Aggiungi gioco") }
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
+        if (picking) PickDialog(
+            games.orEmpty(), onDismiss = { picking = false },
+            onStart = { g -> vm.setStato(g.id, "in-corso"); vm.message = "Buon divertimento con ${g.titolo}!"; picking = false },
+            onOpen = { g -> picking = false; open(g.id) },
+        )
         NavHost(tabs, startDestination = "libreria") {
-            composable("libreria") { LibraryScreen(games, enriching, open, { id, s -> vm.setStato(id, s) }, pad) }
+            composable("libreria") { LibraryScreen(games, enriching, open, selected, { selected = it?.takeIf { s -> s.isNotEmpty() } }, { visible = it }, pad) }
             composable("uscite") { ReleasesScreen(uscite, games, updating, vm::updateNow, { u, w -> vm.addFromRelease(u, w) }, pad) }
             composable("wishlist") { WishlistScreen(games, uscite, open, { vm.bought(it) }, pad) }
+            composable("statistiche") { StatsScreen(games, obiettivo, vm::setObiettivo, pad) }
             composable("impostazioni") {
-                SettingsScreen(games?.size ?: 0, esiti, updating, { u, r -> vm.importBackup(u, r) }, { vm.exportBackupTo(it) }, vm::updateNow, pad)
+                SettingsScreen(
+                    games?.size ?: 0, esiti, updating, { u, r -> vm.importBackup(u, r) }, { vm.exportBackupTo(it) }, vm::updateNow,
+                    backupInfo, { vm.chooseBackupFolder(it) }, { vm.backupNow() }, pad,
+                )
             }
         }
     }

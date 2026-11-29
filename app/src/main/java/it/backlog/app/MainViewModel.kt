@@ -52,7 +52,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .map { l -> l.any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val message = MutableStateFlow<String?>(null)
+    /** Messaggio in basso; [undo] mostra il pulsante "Annulla". */
+    data class Msg(val text: String, val undo: (() -> Unit)? = null)
+    val msg = MutableStateFlow<Msg?>(null)
+    /** Compatibilità: impostare un testo semplice. */
+    var message: String?
+        get() = msg.value?.text
+        set(v) { msg.value = v?.let { Msg(it) } }
+
+    val obiettivo = repo.obiettivoFlow
+    val backupInfo = repo.backupInfo
+    fun setObiettivo(n: Int) { repo.obiettivo = n.coerceIn(0, 999) }
 
     init {
         viewModelScope.launch { repo.loadUscite() }
@@ -65,7 +75,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val needs = g.copertinaUrl == null || g.hltb == null || g.daCompletare
         repo.save(g.copy(daCompletare = needs, aggiunto = if (g.aggiunto == 0L) System.currentTimeMillis() else g.aggiunto))
         if (needs) Updater.enrichSoon(ctx, listOf(g.id))
-        message.value = if (isNew) "Aggiunto: ${g.titolo}" else "Modifiche salvate"
+        message = if (isNew) "Aggiunto: ${g.titolo}" else "Modifiche salvate"
     }
 
     fun setStato(id: String, stato: String) = viewModelScope.launch {
@@ -79,11 +89,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun delete(id: String) = viewModelScope.launch { repo.delete(id); message.value = "Gioco eliminato" }
+    fun delete(id: String) = deleteMany(setOf(id))
 
-    fun refreshCover(id: String) { Updater.enrichSoon(ctx, listOf(id), forceCover = true); message.value = "Cerco la copertina…" }
-    fun refreshHltb(id: String) { Updater.enrichSoon(ctx, listOf(id), forceHltb = true); message.value = "Cerco su HowLongToBeat…" }
-    fun updateNow() { Updater.runNow(ctx); message.value = "Aggiornamento avviato" }
+    /** Elimina i giochi indicati, con "Annulla" per rimetterli. */
+    fun deleteMany(ids: Set<String>) = viewModelScope.launch {
+        val gone = repo.allGames().filter { it.id in ids }
+        gone.forEach { repo.delete(it.id) }
+        msg.value = Msg(if (gone.size == 1) "Eliminato: ${gone[0].titolo}" else "Eliminati ${gone.size} giochi") {
+            viewModelScope.launch { repo.importAll(gone, replace = false) }
+        }
+    }
+
+    /** Modifica di gruppo, con "Annulla". */
+    fun updateMany(ids: Set<String>, label: String, f: (Game) -> Game) = viewModelScope.launch {
+        val before = repo.allGames().filter { it.id in ids }
+        before.forEach { g -> repo.update(g.id, f) }
+        msg.value = Msg("$label: ${before.size} giochi") { viewModelScope.launch { repo.importAll(before, replace = false) } }
+    }
+
+    fun setCoverFromUri(id: String, uri: android.net.Uri, onDone: (String) -> Unit) = viewModelScope.launch {
+        try {
+            val url = it.backlog.app.data.LocalCovers.save(ctx, uri, id)
+            repo.update(id) { g -> g.copy(copertinaUrl = url, copertinaEsito = "foto tua") }
+            onDone(url)
+        } catch (e: Exception) { message = "Non riesco a leggere l'immagine" }
+    }
+
+    fun chooseBackupFolder(uri: android.net.Uri?) {
+        try {
+            it.backlog.app.data.AutoBackup.setFolder(ctx, repo, uri)
+            if (uri != null) backupNow() else message = "Backup automatico disattivato"
+        } catch (e: Exception) { message = "Non posso usare questa cartella: scegline un'altra" }
+    }
+
+    fun backupNow() = viewModelScope.launch {
+        message = try { "Backup salvato: " + it.backlog.app.data.AutoBackup.run(ctx, repo) } catch (e: Exception) { "Backup non riuscito: scegli di nuovo la cartella" }
+    }
+
+    fun refreshCover(id: String) { Updater.enrichSoon(ctx, listOf(id), forceCover = true); message = "Cerco la copertina…" }
+    fun refreshHltb(id: String) { Updater.enrichSoon(ctx, listOf(id), forceHltb = true); message = "Cerco su HowLongToBeat…" }
+    fun updateNow() { Updater.runNow(ctx); message = "Aggiornamento avviato" }
 
     suspend fun searchLocal(q: String, plat: String?): List<CatalogHit> = withContext(Dispatchers.Default) { repo.catalog().search(q, plat) }
 
@@ -101,7 +146,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val existing = games.value.orEmpty().firstOrNull { titleKey(it.titolo) == k }
         if (existing != null) {
             if (wishlist && !existing.wl) repo.update(existing.id) { it.copy(wl = true, wlAggiunto = LocalDate.now().toString()) }
-            message.value = if (wishlist) "In wishlist: ${existing.titolo}" else "È già nel backlog"
+            message = if (wishlist) "In wishlist: ${existing.titolo}" else "È già nel backlog"
             return@launch
         }
         val plat = u.piattaforme.firstOrNull { it == "Switch 2" } ?: u.piattaforme.firstOrNull() ?: "PC"
@@ -113,26 +158,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         repo.save(g)
         Updater.enrichSoon(ctx, listOf(g.id))
-        message.value = if (wishlist) "Aggiunto alla wishlist: ${u.titolo}" else "Aggiunto: ${u.titolo}"
+        message = if (wishlist) "Aggiunto alla wishlist: ${u.titolo}" else "Aggiunto: ${u.titolo}"
     }
 
     fun bought(id: String) = viewModelScope.launch {
         repo.update(id) { it.copy(wl = false, wlComprato = LocalDate.now().toString(), formato = it.formato.ifEmpty { it.wlFormato }) }
-        message.value = "Segnato come comprato"
+        message = "Segnato come comprato"
     }
 
     fun importBackup(uri: Uri, replace: Boolean) = viewModelScope.launch {
         try {
             val text = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() } }
             val r = withContext(Dispatchers.Default) { parseBackup(text) }
-            if (r.giochi.isEmpty()) { message.value = "Nel file non ci sono giochi"; return@launch }
+            if (r.giochi.isEmpty()) { message = "Nel file non ci sono giochi"; return@launch }
             repo.importAll(r.giochi, replace)
             if (r.obiettivo > 0) repo.obiettivo = r.obiettivo
             Updater.enrichSoon(ctx)
-            message.value = "Importati ${r.giochi.size} giochi" + (if (r.scartati > 0) " (${r.scartati} righe non valide)" else "") +
+            message = "Importati ${r.giochi.size} giochi" + (if (r.scartati > 0) " (${r.scartati} righe non valide)" else "") +
                 ". Copertine e durate mancanti arrivano in background."
         } catch (e: Exception) {
-            message.value = "File non valido: scegli il backup .json del backlog"
+            message = "File non valido: scegli il backup .json del backlog"
         }
     }
 
@@ -140,7 +185,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val text = exportBackup(repo.allGames(), repo.obiettivo, OffsetDateTime.now().toString())
             withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
-            message.value = "Backup salvato"
-        } catch (e: Exception) { message.value = "Salvataggio non riuscito" }
+            message = "Backup salvato"
+        } catch (e: Exception) { message = "Salvataggio non riuscito" }
     }
 }

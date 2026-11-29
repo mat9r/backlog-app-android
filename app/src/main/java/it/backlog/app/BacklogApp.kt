@@ -18,6 +18,7 @@ class BacklogApp : Application(), ImageLoaderFactory {
         super.onCreate()
         repo = Repo(this)
         Updater.schedule(this)
+        Updater.scheduleBackup(this)
     }
 
     /** Copertine: scaricate una volta e tenute in cache sul telefono (fino a 250 MB), così si vedono anche offline. */

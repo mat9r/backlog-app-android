@@ -1,5 +1,8 @@
 package it.backlog.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -98,7 +101,7 @@ fun EditScreen(vm: MainViewModel, gameId: String?, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (isNew) FinderBlock(vm, cur.piattaforma) { h -> g = applyHit(cur, h) }
-            Form(vm, cur, isNew) { g = it }
+            Form(vm, cur, isNew, onCover = { url -> g = g?.copy(copertinaUrl = url, copertinaEsito = "foto tua") }) { g = it }
         }
     }
     if (confirmDelete) AlertDialog(
@@ -180,16 +183,27 @@ private fun FinderBlock(vm: MainViewModel, plat: String, onPick: (CatalogHit) ->
 }
 
 @Composable
-private fun Form(vm: MainViewModel, g: Game, isNew: Boolean, set: (Game) -> Unit) {
+private fun Form(vm: MainViewModel, g: Game, isNew: Boolean, onCover: (String) -> Unit, set: (Game) -> Unit) {
     val uri = LocalUriHandler.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) vm.setCoverFromUri(g.id, u, onCover) }
+    var camUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> val u = camUri; if (ok && u != null) vm.setCoverFromUri(g.id, u, onCover) }
     Row(verticalAlignment = Alignment.Top) {
         Cover(g.titolo.ifEmpty { "Nuovo gioco" }, g.copertinaUrl, g.piattaforma, Modifier.width(120.dp))
         Spacer(Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (!isNew) {
-                OutlinedButton({ vm.refreshCover(g.id) }) { Text("Cerca copertina") }
-                g.copertinaEsito?.let { Text("Ultima ricerca: $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                OutlinedButton({ vm.refreshCover(g.id) }) { Text("Cerca online") }
+                g.copertinaEsito?.let { Text("Copertina: $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             } else Text("Se manca, la copertina viene cercata online dopo il salvataggio.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton({ gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Dalla galleria") }
+            OutlinedButton({
+                val f = java.io.File(ctx.cacheDir, "foto").apply { mkdirs() }.resolve("scatto.jpg")
+                val u = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                camUri = u
+                camera.launch(u)
+            }) { Text("Scatta una foto") }
         }
     }
     OutlinedTextField(g.titolo, { set(g.copy(titolo = it)) }, label = { Text("Titolo") }, singleLine = true, modifier = Modifier.fillMaxWidth())

@@ -35,8 +35,11 @@ import java.time.LocalDate
 @Composable
 fun SettingsScreen(
     nGames: Int, esiti: List<EsitoFonte>, updating: Boolean,
-    onImport: (Uri, Boolean) -> Unit, onExport: (Uri) -> Unit, onUpdate: () -> Unit, contentPadding: PaddingValues,
+    onImport: (Uri, Boolean) -> Unit, onExport: (Uri) -> Unit, onUpdate: () -> Unit,
+    backup: it.backlog.app.data.Repo.BackupInfo, onBackupFolder: (Uri?) -> Unit, onBackupNow: () -> Unit,
+    contentPadding: PaddingValues,
 ) {
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) onBackupFolder(uri) }
     var pending by remember { mutableStateOf<Uri?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { if (nGames == 0) onImport(uri, true) else pending = uri } }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> if (uri != null) onExport(uri) }
@@ -71,6 +74,26 @@ fun SettingsScreen(
                     fontSize = 13.5.sp)
                 OutlinedButton({ pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, Modifier.fillMaxWidth()) { Text("Importa backup") }
                 OutlinedButton({ save.launch("backlog-${LocalDate.now()}.json") }, Modifier.fillMaxWidth(), enabled = nGames > 0) { Text("Salva backup ($nGames giochi)") }
+            }
+        }
+        SectionCard {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Backup automatico", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Una volta a settimana l'app salva una copia dei giochi in una cartella che scegli tu (tiene le ultime 8). Scegli una cartella sincronizzata, per esempio di Google Drive o di un'altra app cloud, così hai una copia anche se perdi il telefono.",
+                    fontSize = 13.5.sp)
+                if (backup.folder == null) OutlinedButton({ folder.launch(null) }, Modifier.fillMaxWidth()) { Text("Scegli la cartella") }
+                else {
+                    val name = Uri.decode(Uri.parse(backup.folder).lastPathSegment.orEmpty()).substringAfterLast(':').ifEmpty { "cartella scelta" }
+                    Text("Cartella: $name", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(backup.last?.let { "Ultimo backup: " + it.take(16).replace('T', ' ') } ?: "Nessun backup ancora", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onBackupNow) { Text("Salva ora") }
+                        OutlinedButton({ folder.launch(null) }) { Text("Cambia") }
+                        TextButton({ onBackupFolder(null) }) { Text("Disattiva") }
+                    }
+                }
+                Text("Le copertine scattate o prese dalla galleria restano solo su questo telefono: il backup salva tutto il resto.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Text("Il mio Backlog ${BuildConfig.VERSION_NAME} · le nuove versioni sono nella pagina Releases del repository GitHub.",

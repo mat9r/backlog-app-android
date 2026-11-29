@@ -194,6 +194,14 @@ class Updater(private val ctx: Context, private val repo: Repo) {
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(WEEKLY, ExistingPeriodicWorkPolicy.KEEP, req)
         }
 
+        const val BACKUP = "backup-automatico"
+
+        /** Backup settimanale nella cartella scelta: non serve la rete. */
+        fun scheduleBackup(ctx: Context) {
+            val req = PeriodicWorkRequestBuilder<BackupWorker>(7, TimeUnit.DAYS).setInitialDelay(10, TimeUnit.MINUTES).build()
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(BACKUP, ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+
         fun runNow(ctx: Context) {
             val req = OneTimeWorkRequestBuilder<UpdateWorker>().setConstraints(netOk).build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, req)
@@ -246,3 +254,17 @@ class EnrichWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
     }
 }
 
+
+class BackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as BacklogApp
+        if (app.repo.backupFolder == null) return Result.success()
+        return try {
+            it.backlog.app.data.AutoBackup.run(app, app.repo); Result.success()
+        } catch (e: SecurityException) {
+            // la cartella non è più accessibile (eliminata o permesso revocato)
+            Updater.notify(app, "Backup automatico non riuscito", "La cartella scelta non è più accessibile: sceglila di nuovo in Impostazioni.")
+            Result.failure()
+        } catch (e: Exception) { if (runAttemptCount < 2) Result.retry() else Result.failure() }
+    }
+}

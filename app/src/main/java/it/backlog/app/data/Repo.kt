@@ -39,20 +39,23 @@ class Repo(private val ctx: Context) {
     suspend fun allGames(): List<Game> = dao.allNow().mapNotNull { runCatching { gameFromJson(it.json) }.getOrNull() }
     suspend fun game(id: String): Game? = dao.get(id)?.let { runCatching { gameFromJson(it.json) }.getOrNull() }
 
-    suspend fun save(g: Game) = writeLock.withLock { dao.upsert(g.row()) }
+    private fun changed() = it.backlog.app.widget.BacklogWidget.poke(ctx)
+
+    suspend fun save(g: Game) = writeLock.withLock { dao.upsert(g.row()) }.also { changed() }
 
     /** Modifica un gioco già salvato, rileggendolo subito prima (così non si perdono modifiche fatte nel frattempo). */
     suspend fun update(id: String, f: (Game) -> Game) = writeLock.withLock {
         val cur = dao.get(id)?.let { gameFromJson(it.json) } ?: return@withLock
         val next = f(cur)
-        if (next != cur) dao.upsert(next.row())
+        if (next != cur) { dao.upsert(next.row()); changed() }
     }
 
-    suspend fun delete(id: String) = writeLock.withLock { dao.delete(id) }
+    suspend fun delete(id: String) = writeLock.withLock { dao.delete(id) }.also { changed() }
 
     suspend fun importAll(list: List<Game>, replace: Boolean) = writeLock.withLock {
         val rows = list.map { it.row() }
         if (replace) dao.replaceAll(rows) else dao.upsertAll(rows)
+        changed()
     }
 
     private fun Game.row() = GameRow(id, titolo, toJson(), System.currentTimeMillis())
@@ -86,6 +89,13 @@ class Repo(private val ctx: Context) {
         _esiti.value = list
         prefs.edit().putString("esiti", JSON.encodeToString(ListSerializer(EsitoFonte.serializer()), list)).apply()
     }
+
+    var steamKey: String
+        get() = prefs.getString("steamKey", "") ?: ""
+        set(v) { prefs.edit().putString("steamKey", v.trim()).apply() }
+    var steamProfile: String
+        get() = prefs.getString("steamProfile", "") ?: ""
+        set(v) { prefs.edit().putString("steamProfile", v.trim()).apply() }
 
     var notificati: Set<String>
         get() = prefs.getStringSet("notificati", emptySet()) ?: emptySet()
@@ -150,6 +160,7 @@ class Repo(private val ctx: Context) {
         tmp.writeText(JSON.encodeToString(UsciteData.serializer(), d))
         tmp.renameTo(uscFile)
         _uscite.value = d
+        changed()
     }
 
     private fun asset(name: String) = ctx.assets.open(name).bufferedReader().use { it.readText() }

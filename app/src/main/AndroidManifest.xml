@@ -25,6 +25,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name=".widget.BacklogWidgetReceiver" android:exported="true" android:label="Il mio Backlog">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/backlog_widget" />
+        </receiver>
         <!-- Foto scattate per le copertine: la fotocamera scrive in un file temporaneo dell'app -->
         <provider
             android:name="androidx.core.content.FileProvider"

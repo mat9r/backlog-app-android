@@ -26,6 +26,7 @@ import it.backlog.app.ui.BulkAction
 import it.backlog.app.ui.PickDialog
 import it.backlog.app.ui.SelectionBar
 import it.backlog.app.ui.StatsScreen
+import it.backlog.app.ui.SteamUi
 import it.backlog.app.ui.apply
 import it.backlog.app.ui.label
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -104,6 +105,9 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
     val msg by vm.msg.collectAsState()
     val obiettivo by vm.obiettivo.collectAsState()
     val backupInfo by vm.backupInfo.collectAsState()
+    val steamBusy by vm.steamBusy.collectAsState()
+    val steamError by vm.steamError.collectAsState()
+    val steamPreview by vm.steamPreview.collectAsState()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(msg) {
         val m = msg ?: return@LaunchedEffect
@@ -168,7 +172,12 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
             composable("impostazioni") {
                 SettingsScreen(
                     games?.size ?: 0, esiti, updating, { u, r -> vm.importBackup(u, r) }, { vm.exportBackupTo(it) }, vm::updateNow,
-                    backupInfo, { vm.chooseBackupFolder(it) }, { vm.backupNow() }, pad,
+                    backupInfo, { vm.chooseBackupFolder(it) }, { vm.backupNow() },
+                    SteamUi(
+                        vm.steamKey, vm.steamProfile, steamBusy, steamError, steamPreview,
+                        { k, p -> vm.steamCheck(k, p) }, { o -> vm.steamImport(o) }, { vm.steamPreview.value = null },
+                    ),
+                    pad,
                 )
             }
         }

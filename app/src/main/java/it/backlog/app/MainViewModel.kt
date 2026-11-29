@@ -126,6 +126,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         message = try { "Backup salvato: " + it.backlog.app.data.AutoBackup.run(ctx, repo) } catch (e: Exception) { "Backup non riuscito: scegli di nuovo la cartella" }
     }
 
+    // ---------- libreria Steam ----------
+    data class SteamPreview(val tutti: it.backlog.core.SteamLibrary.Companion.Plan, val giocati: it.backlog.core.SteamLibrary.Companion.Plan, val totale: Int)
+    val steamBusy = MutableStateFlow(false)
+    val steamPreview = MutableStateFlow<SteamPreview?>(null)
+    val steamError = MutableStateFlow<String?>(null)
+    val steamKey get() = repo.steamKey
+    val steamProfile get() = repo.steamProfile
+
+    fun steamCheck(key: String, profile: String) = viewModelScope.launch {
+        repo.steamKey = key; repo.steamProfile = profile
+        steamBusy.value = true; steamError.value = null; steamPreview.value = null
+        try {
+            val lib = it.backlog.core.SteamLibrary(net)
+            val owned = withContext(Dispatchers.IO) { lib.owned(key.trim(), lib.resolve(key.trim(), profile)) }
+            val existing = repo.allGames()
+            val now = System.currentTimeMillis()
+            steamPreview.value = SteamPreview(
+                it.backlog.core.SteamLibrary.plan(existing, owned, onlyPlayed = false, newId = ::newId, now = now),
+                it.backlog.core.SteamLibrary.plan(existing, owned, onlyPlayed = true, newId = ::newId, now = now),
+                owned.size,
+            )
+        } catch (e: it.backlog.core.SteamLibrary.SteamProblem) {
+            steamError.value = e.message
+        } catch (e: Exception) {
+            steamError.value = "Steam non raggiungibile: controlla la connessione"
+        } finally { steamBusy.value = false }
+    }
+
+    fun steamImport(onlyPlayed: Boolean) = viewModelScope.launch {
+        val pv = steamPreview.value ?: return@launch
+        val plan = if (onlyPlayed) pv.giocati else pv.tutti
+        repo.importAll(plan.nuovi + plan.aggiornati, replace = false)
+        steamPreview.value = null
+        if (plan.nuovi.isNotEmpty()) Updater.enrichSoon(ctx) // completa i giochi "da completare" (elenco troppo lungo da passare)
+        message = "Da Steam: ${plan.nuovi.size} giochi aggiunti, ${plan.aggiornati.size} aggiornati (ore e codice Steam)"
+    }
+
     fun refreshCover(id: String) { Updater.enrichSoon(ctx, listOf(id), forceCover = true); message = "Cerco la copertina…" }
     fun refreshHltb(id: String) { Updater.enrichSoon(ctx, listOf(id), forceHltb = true); message = "Cerco su HowLongToBeat…" }
     fun updateNow() { Updater.runNow(ctx); message = "Aggiornamento avviato" }

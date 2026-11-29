@@ -37,6 +37,7 @@ fun SettingsScreen(
     nGames: Int, esiti: List<EsitoFonte>, updating: Boolean,
     onImport: (Uri, Boolean) -> Unit, onExport: (Uri) -> Unit, onUpdate: () -> Unit,
     backup: it.backlog.app.data.Repo.BackupInfo, onBackupFolder: (Uri?) -> Unit, onBackupNow: () -> Unit,
+    steam: SteamUi,
     contentPadding: PaddingValues,
 ) {
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) onBackupFolder(uri) }
@@ -76,6 +77,7 @@ fun SettingsScreen(
                 OutlinedButton({ save.launch("backlog-${LocalDate.now()}.json") }, Modifier.fillMaxWidth(), enabled = nGames > 0) { Text("Salva backup ($nGames giochi)") }
             }
         }
+        SteamSection(steam)
         SectionCard {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Backup automatico", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -106,6 +108,50 @@ fun SettingsScreen(
             text = { Text("Hai già $nGames giochi. Vuoi sostituirli con quelli del file, oppure aggiungere quelli del file (stessi giochi aggiornati)?") },
             confirmButton = { TextButton({ onImport(uri, true); pending = null }) { Text("Sostituisci") } },
             dismissButton = { TextButton({ onImport(uri, false); pending = null }) { Text("Aggiungi") } },
+        )
+    }
+}
+
+/** Stato e azioni della sezione "Libreria Steam". */
+class SteamUi(
+    val key: String, val profile: String, val busy: Boolean, val error: String?,
+    val preview: it.backlog.app.MainViewModel.SteamPreview?,
+    val onCheck: (String, String) -> Unit, val onImport: (Boolean) -> Unit, val onCancel: () -> Unit,
+)
+
+@Composable
+private fun SteamSection(st: SteamUi) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    var key by remember { mutableStateOf(st.key) }
+    var profile by remember { mutableStateOf(st.profile) }
+    SectionCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Libreria Steam", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Aggiunge i giochi che possiedi su Steam, con le ore giocate. Servono una chiave gratuita di Steam e il profilo con i dettagli dei giochi pubblici.",
+                fontSize = 13.5.sp)
+            TextButton({ uri.openUri("https://steamcommunity.com/dev/apikey") }) { Text("Ottieni la chiave (dominio: scrivi \"localhost\")") }
+            androidx.compose.material3.OutlinedTextField(key, { key = it.trim() }, label = { Text("Chiave Steam") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            androidx.compose.material3.OutlinedTextField(profile, { profile = it }, label = { Text("Profilo Steam (indirizzo o nome)") },
+                placeholder = { Text("steamcommunity.com/id/…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button({ st.onCheck(key, profile) }, enabled = !st.busy && key.length >= 20 && profile.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                Text(if (st.busy) "Leggo la libreria…" else "Leggi la libreria")
+            }
+            st.error?.let { Text("⚠ $it", color = LocalPalette.current.danger, fontSize = 13.sp) }
+        }
+    }
+    st.preview?.let { p ->
+        AlertDialog(
+            onDismissRequest = st.onCancel,
+            title = { Text("Libreria Steam: ${p.totale} giochi") },
+            text = {
+                Text(
+                    "${p.tutti.giaPresenti} sono già nel backlog (aggiorno ore e codice Steam: ${p.tutti.aggiornati.size}).\n\n" +
+                        "Nuovi: ${p.tutti.nuovi.size} in tutto, di cui ${p.giocati.nuovi.size} avviati almeno una volta.\n\n" +
+                        "I nuovi entrano come \"Da giocare\": copertine e durate arrivano in background.",
+                )
+            },
+            confirmButton = { TextButton({ st.onImport(true) }) { Text("Solo avviati (${p.giocati.nuovi.size})") } },
+            dismissButton = { TextButton({ st.onImport(false) }) { Text("Tutti (${p.tutti.nuovi.size})") } },
         )
     }
 }

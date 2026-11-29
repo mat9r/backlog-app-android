@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import it.backlog.app.data.Repo
+import it.backlog.app.data.SelfUpdate
 import it.backlog.app.work.Updater
 import it.backlog.core.BROWSER_UA
 import okhttp3.OkHttpClient
@@ -13,10 +14,14 @@ import okhttp3.OkHttpClient
 class BacklogApp : Application(), ImageLoaderFactory {
     lateinit var repo: Repo
         private set
+    lateinit var selfUpdate: SelfUpdate
+        private set
 
     override fun onCreate() {
         super.onCreate()
         repo = Repo(this)
+        selfUpdate = SelfUpdate(this)
+        Updater.scheduleVersionCheck(this)
         Updater.schedule(this)
         Updater.scheduleBackup(this)
     }

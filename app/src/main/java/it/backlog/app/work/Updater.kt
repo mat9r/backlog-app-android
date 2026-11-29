@@ -253,6 +253,12 @@ class Updater(private val ctx: Context, private val repo: Repo) {
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(BACKUP, ExistingPeriodicWorkPolicy.KEEP, req)
         }
 
+        /** Una volta al giorno: se su GitHub c'è una versione nuova dell'app, lo dice con una notifica. */
+        fun scheduleVersionCheck(ctx: Context) {
+            val req = PeriodicWorkRequestBuilder<VersionWorker>(1, TimeUnit.DAYS).setConstraints(netOk).setInitialDelay(2, TimeUnit.HOURS).build()
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("controllo-versione", ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+
         fun runNow(ctx: Context) {
             val req = OneTimeWorkRequestBuilder<UpdateWorker>().setConstraints(netOk).build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, req)
@@ -330,5 +336,18 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             Updater.notify(app, "Backup automatico non riuscito", "La cartella scelta non è più accessibile: sceglila di nuovo in Impostazioni.")
             Result.failure()
         } catch (e: Exception) { if (runAttemptCount < 2) Result.retry() else Result.failure() }
+    }
+}
+
+class VersionWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as BacklogApp
+        val r = app.selfUpdate.check(force = true) ?: return Result.success()
+        val prefs = app.getSharedPreferences("backlog", Context.MODE_PRIVATE)
+        if (prefs.getInt("updNotified", 0) < r.versionCode) {
+            prefs.edit().putInt("updNotified", r.versionCode).apply()
+            Updater.notify(app, "Nuova versione dell'app: ${r.name}", "Apri Il mio Backlog e tocca \"Aggiorna\".")
+        }
+        return Result.success()
     }
 }

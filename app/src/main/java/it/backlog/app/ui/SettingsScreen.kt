@@ -38,6 +38,7 @@ fun SettingsScreen(
     onImport: (Uri, Boolean) -> Unit, onExport: (Uri) -> Unit, onUpdate: () -> Unit,
     backup: it.backlog.app.data.Repo.BackupInfo, onBackupFolder: (Uri?) -> Unit, onBackupNow: () -> Unit,
     steam: SteamUi,
+    upd: UpdateUiState,
     contentPadding: PaddingValues,
 ) {
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) onBackupFolder(uri) }
@@ -77,6 +78,7 @@ fun SettingsScreen(
                 OutlinedButton({ save.launch("backlog-${LocalDate.now()}.json") }, Modifier.fillMaxWidth(), enabled = nGames > 0) { Text("Salva backup ($nGames giochi)") }
             }
         }
+        UpdateSection(upd.state, upd.onCheck, upd.onDownload, upd.onInstall)
         SteamSection(steam)
         SectionCard {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -98,7 +100,7 @@ fun SettingsScreen(
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Text("Il mio Backlog ${BuildConfig.VERSION_NAME} · le nuove versioni sono nella pagina Releases del repository GitHub.",
+        Text("Il mio Backlog ${BuildConfig.VERSION_NAME} · codice e versioni: github.com/mat9r/backlog-app-android",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     pending?.let { uri ->
@@ -155,3 +157,5 @@ private fun SteamSection(st: SteamUi) {
         )
     }
 }
+
+class UpdateUiState(val state: it.backlog.app.data.SelfUpdate.State, val onCheck: () -> Unit, val onDownload: () -> Unit, val onInstall: () -> Unit)

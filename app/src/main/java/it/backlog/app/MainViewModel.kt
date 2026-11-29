@@ -80,7 +80,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         message = "Cerco offerte su CEX, Subito, Vinted e Amazon…"
     }
 
+    // ---------- aggiornamento dell'app ----------
+    private val selfUpdate = (app as BacklogApp).selfUpdate
+    val update = selfUpdate.state
+    fun checkUpdate() = viewModelScope.launch { selfUpdate.check(force = true) }
+    fun downloadUpdate() = viewModelScope.launch { selfUpdate.download(); selfUpdate.install() }
+    fun installUpdate() { selfUpdate.install() }
+
     init {
+        viewModelScope.launch { selfUpdate.check() }
         viewModelScope.launch { repo.loadUscite() }
         viewModelScope.launch { repo.loadUsato() }
         viewModelScope.launch { repo.catalog() } // carica i cataloghi in anticipo: la ricerca sarà istantanea

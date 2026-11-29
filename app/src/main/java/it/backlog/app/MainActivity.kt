@@ -27,6 +27,8 @@ import it.backlog.app.ui.PickDialog
 import it.backlog.app.ui.SelectionBar
 import it.backlog.app.ui.StatsScreen
 import it.backlog.app.ui.SteamUi
+import it.backlog.app.ui.UpdateBanner
+import it.backlog.app.ui.UpdateUiState
 import it.backlog.app.ui.apply
 import it.backlog.app.ui.label
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -107,6 +109,7 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
     val backupInfo by vm.backupInfo.collectAsState()
     val steamBusy by vm.steamBusy.collectAsState()
     val usato by vm.usato.collectAsState()
+    val update by vm.update.collectAsState()
     val steamError by vm.steamError.collectAsState()
     val steamPreview by vm.steamPreview.collectAsState()
     val snack = remember { SnackbarHostState() }
@@ -125,12 +128,15 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
 
     Scaffold(
         topBar = {
+          Column {
             CenterAlignedTopAppBar(
                 title = { Text(if (current == "libreria") "Il mio Backlog" else TABS.first { it.route == current }.label, fontWeight = FontWeight.Bold) },
                 actions = {
                     if (current == "libreria" && selected == null) IconButton({ picking = true }) { Icon(Icons.Filled.PlayArrow, "Cosa gioco adesso?") }
                 },
             )
+            UpdateBanner(update, { vm.downloadUpdate() }, { vm.installUpdate() })
+          }
         },
         bottomBar = {
             val sel = selected
@@ -178,6 +184,7 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
                         vm.steamKey, vm.steamProfile, steamBusy, steamError, steamPreview,
                         { k, p -> vm.steamCheck(k, p) }, { o -> vm.steamImport(o) }, { vm.steamPreview.value = null },
                     ),
+                    UpdateUiState(update, { vm.checkUpdate() }, { vm.downloadUpdate() }, { vm.installUpdate() }),
                     pad,
                 )
             }

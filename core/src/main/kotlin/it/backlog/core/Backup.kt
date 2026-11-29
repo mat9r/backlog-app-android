@@ -26,9 +26,11 @@ data class BackupFile(
     val esportato: String = "",
     val obiettivo: Int = 0,
     val giochi: List<Game>,
+    /** guide dei giochi (checklist, segnaposti trovati, fonti scelte), per id del gioco */
+    val guide: Map<String, GuideData> = emptyMap(),
 )
 
-data class ImportResult(val giochi: List<Game>, val obiettivo: Int, val scartati: Int)
+data class ImportResult(val giochi: List<Game>, val obiettivo: Int, val scartati: Int, val guide: Map<String, GuideData> = emptyMap())
 
 /**
  * Legge un backup: quello scaricato dalla versione web ("Scarica backup completo (.json)"), quello dell'app,
@@ -53,11 +55,14 @@ fun parseBackup(text: String): ImportResult {
         seen.add(id)
         out += g.copy(id = id)
     }
-    return ImportResult(out, goal, bad)
+    val guide = ((root as? JsonObject)?.get("guide") as? JsonObject)?.let { g ->
+        g.mapNotNull { (k, v) -> runCatching { k to JSON.decodeFromJsonElement(GuideData.serializer(), v) }.getOrNull() }.toMap()
+    }.orEmpty().filterKeys { k -> out.any { it.id == k } }
+    return ImportResult(out, goal, bad, guide)
 }
 
-fun exportBackup(games: List<Game>, obiettivo: Int, esportato: String): String =
-    JSON.encodeToString(BackupFile(esportato = esportato, obiettivo = obiettivo, giochi = games))
+fun exportBackup(games: List<Game>, obiettivo: Int, esportato: String, guide: Map<String, GuideData> = emptyMap()): String =
+    JSON.encodeToString(BackupFile(esportato = esportato, obiettivo = obiettivo, giochi = games, guide = guide))
 
 private fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 private fun JsonElement?.dbl(): Double? = (this as? JsonPrimitive)?.let { p ->

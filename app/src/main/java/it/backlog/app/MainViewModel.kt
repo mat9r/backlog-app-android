@@ -234,6 +234,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val r = withContext(Dispatchers.Default) { parseBackup(text) }
             if (r.giochi.isEmpty()) { message = "Nel file non ci sono giochi"; return@launch }
             repo.importAll(r.giochi, replace)
+            if (r.guide.isNotEmpty()) (ctx as BacklogApp).guide.importAll(r.guide)
             if (r.obiettivo > 0) repo.obiettivo = r.obiettivo
             Updater.enrichSoon(ctx)
             message = "Importati ${r.giochi.size} giochi" + (if (r.scartati > 0) " (${r.scartati} righe non valide)" else "") +
@@ -245,7 +246,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun exportBackupTo(uri: Uri) = viewModelScope.launch {
         try {
-            val text = exportBackup(repo.allGames(), repo.obiettivo, OffsetDateTime.now().toString())
+            val text = exportBackup(repo.allGames(), repo.obiettivo, OffsetDateTime.now().toString(), (ctx as BacklogApp).guide.all())
             withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }
             message = "Backup salvato"
         } catch (e: Exception) { message = "Salvataggio non riuscito" }

@@ -28,6 +28,10 @@ import it.backlog.app.ui.SelectionBar
 import it.backlog.app.ui.StatsScreen
 import it.backlog.app.ui.SteamUi
 import it.backlog.app.ui.UpdateBanner
+import it.backlog.app.ui.GuideScreen
+import it.backlog.app.ui.MapScreen
+import it.backlog.app.ui.WikiPageScreen
+import android.net.Uri
 import it.backlog.app.ui.UpdateUiState
 import it.backlog.app.ui.apply
 import it.backlog.app.ui.label
@@ -88,7 +92,27 @@ private fun App(vm: MainViewModel = viewModel()) {
         composable("main") { Main(vm, nav) }
         composable("gioco/nuovo") { EditScreen(vm, null) { nav.popBackStack() } }
         composable("gioco/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
-            EditScreen(vm, e.arguments?.getString("id")) { nav.popBackStack() }
+            EditScreen(vm, e.arguments?.getString("id"), onGuide = { id -> nav.navigate("guida/$id") }) { nav.popBackStack() }
+        }
+        // ---------- guida del gioco ----------
+        fun wikiRoute(id: String, api: String, t: String) = "wiki/$id?api=${Uri.encode(api)}&t=${Uri.encode(t)}"
+        fun mapRoute(id: String, api: String, t: String) = "mappa/$id?api=${Uri.encode(api)}&t=${Uri.encode(t)}"
+        val guideArgs = listOf(
+            navArgument("id") { type = NavType.StringType },
+            navArgument("api") { type = NavType.StringType; defaultValue = "" },
+            navArgument("t") { type = NavType.StringType; defaultValue = "" },
+        )
+        composable("guida/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+            val id = e.arguments?.getString("id").orEmpty()
+            GuideScreen(id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) }, onMap = { a, t -> nav.navigate(mapRoute(id, a, t)) })
+        }
+        composable("wiki/{id}?api={api}&t={t}", arguments = guideArgs) { e ->
+            val id = e.arguments?.getString("id").orEmpty(); val api = e.arguments?.getString("api").orEmpty()
+            WikiPageScreen(id, api, e.arguments?.getString("t").orEmpty(), onBack = { nav.popBackStack() }, onPage = { t -> nav.navigate(wikiRoute(id, api, t)) })
+        }
+        composable("mappa/{id}?api={api}&t={t}", arguments = guideArgs) { e ->
+            val id = e.arguments?.getString("id").orEmpty(); val api = e.arguments?.getString("api").orEmpty()
+            MapScreen(id, api, e.arguments?.getString("t").orEmpty(), onBack = { nav.popBackStack() }, onPage = { t -> nav.navigate(wikiRoute(id, api, t)) })
         }
     }
 }
@@ -172,7 +196,7 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
             onOpen = { g -> picking = false; open(g.id) },
         )
         NavHost(tabs, startDestination = "libreria") {
-            composable("libreria") { LibraryScreen(games, enriching, open, selected, { selected = it?.takeIf { s -> s.isNotEmpty() } }, { visible = it }, pad) }
+            composable("libreria") { LibraryScreen(games, enriching, open, { id -> root.navigate("guida/$id") }, selected, { selected = it?.takeIf { s -> s.isNotEmpty() } }, { visible = it }, pad) }
             composable("uscite") { ReleasesScreen(uscite, games, updating, vm::updateNow, { u, w -> vm.addFromRelease(u, w) }, pad) }
             composable("wishlist") { WishlistScreen(games, uscite, usato, open, { vm.bought(it) }, pad) }
             composable("statistiche") { StatsScreen(games, obiettivo, vm::setObiettivo, pad) }

@@ -1,0 +1,105 @@
+package it.backlog.core
+
+import kotlinx.serialization.json.JsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class GuideTest {
+    private fun obj(s: String) = JSON.parseToJsonElement(s) as JsonObject
+
+    @Test fun fandomHtml() {
+        val html = """<div class="mw-parser-output">
+          <aside class="portable-infobox"><h2 class="pi-title">Hornet</h2>
+            <figure class="pi-image"><a><img src="data:image/gif;base64,x" data-src="https://static.wikia.nocookie.net/hollowknight/images/a/a1/Hornet.png/revision/latest?cb=1" width="270"></a></figure>
+            <div class="pi-data"><h3 class="pi-data-label">Posizione</h3><div class="pi-data-value"><a href="/wiki/Greenpath">Greenpath</a></div></div>
+            <div class="pi-data"><h3 class="pi-data-label">Salute</h3><div class="pi-data-value">225</div></div></aside>
+          <p><b>Hornet</b> is a <a href="/wiki/Boss" title="Boss">boss</a> in <i>Hollow Knight</i>.<sup class="reference">[1]</sup></p>
+          <div class="mw-heading mw-heading2"><h2 id="Strategy">Strategy</h2><span class="mw-editsection">[edit]</span></div>
+          <ul><li>Dodge the <a href="/wiki/Needle_(attack)">needle</a><ul><li>Jump over it</li></ul></li><li>See <a href="https://example.com/x">video</a></li></ul>
+          <h2><span class="mw-headline" id="Empty">Empty</span></h2>
+          <figure typeof="mw:File/Thumb"><a><img src="//static.wikia.nocookie.net/hk/images/b.png" width="300"></a><figcaption>Arena</figcaption></figure>
+          <table class="wikitable"><tr><th>Attack</th><th>Damage</th></tr><tr><td>Lunge</td><td>1</td></tr></table>
+          <table class="navbox"><tr><td>nav</td></tr></table>
+          <h2>Trivia</h2><p>Text</p>
+        </div>"""
+        val b = WikiHtml.parse(html)
+        val ib = b[0] as Block.Infobox
+        assertEquals("Hornet", ib.title); assertTrue(ib.image!!.startsWith("https://static.wikia.nocookie.net/"))
+        assertEquals("Posizione", ib.rows[0].first); assertEquals(Rich.Kind.WIKI_LINK, ib.rows[0].second.spans[0].kind)
+        val p = b[1] as Block.Para
+        assertEquals("Hornet is a boss in Hollow Knight.", p.rich.text)
+        assertTrue(p.rich.spans.any { it.kind == Rich.Kind.WIKI_LINK && it.target == "Boss" })
+        assertEquals(Block.Heading(2, "Strategy"), b[2])
+        val bullets = b.filterIsInstance<Block.Bullet>()
+        assertEquals(listOf(0, 1, 0), bullets.map { it.depth })
+        assertEquals("Needle (attack)", bullets[0].rich.spans.first { it.kind == Rich.Kind.WIKI_LINK }.target)
+        assertEquals(Rich.Kind.WEB_LINK, bullets[2].rich.spans[0].kind)
+        // "Empty" ha sotto un'immagine: resta; la navbox sparisce
+        assertTrue(b.any { it is Block.Image && it.caption == "Arena" && it.url.startsWith("https://") })
+        assertEquals(2, (b.first { it is Block.Table } as Block.Table).rows.size)
+        assertTrue(b.none { it is Block.Para && it.rich.text == "nav" })
+        assertTrue(b.none { it is Block.Para && it.rich.text.contains("[edit]") })
+    }
+
+    @Test fun links() {
+        assertEquals(Rich.Kind.WIKI_LINK to "Città delle Lacrime", WikiHtml.link("/wiki/Citt%C3%A0_delle_Lacrime"))
+        assertNull(WikiHtml.link("/wiki/File:Map.png")); assertNull(WikiHtml.link("#cite"))
+        assertEquals("https://hollowknight.fandom.com/api.php", MediaWiki.fandom("hollowknight"))
+        assertEquals("https://zelda.fandom.com/it/api.php", MediaWiki.fandom("zelda/it"))
+        assertEquals("https://zelda.fandom.com/it/api.php", MediaWiki.apiCandidates("https://zelda.fandom.com/it/wiki/Link")[0])
+        assertEquals(listOf("https://stardewvalleywiki.com/api.php", "https://stardewvalleywiki.com/w/api.php"), MediaWiki.apiCandidates("stardewvalleywiki.com/Fishing"))
+    }
+
+    @Test fun interactiveMap() {
+        val json = """{"mapImage":"Hallownest Map.png","coordinateOrder":"xy","origin":"top-left","mapBounds":[[0,0],[2000,1000]],
+          "categories":[{"listId":1,"name":"Bosses","color":"#ff0000"},{"listId":2,"name":"Charms","color":"#00ff00"}],
+          "markers":[{"categoryId":"1","position":[500,250],"id":"hornet","popup":{"title":"Hornet","description":"<b>Boss</b> fight","link":{"url":"Hornet","label":"Wiki"}}},
+                     {"categoryId":"2","position":[2000,1000],"popup":{"title":"Charm"}}]}"""
+        val m = InteractiveMap.parse("Map:Hallownest", json)
+        assertEquals("Hallownest", m.title); assertEquals(2, m.categories.size); assertEquals("1", m.categories[0].id)
+        assertEquals(0.25, m.fx(m.markers[0])); assertEquals(0.25, m.fy(m.markers[0]))
+        assertEquals("Boss fight", m.markers[0].description); assertEquals("Hornet", m.markers[0].link); assertEquals("m1", m.markers[1].id)
+        val yx = InteractiveMap.parse("Map:B", """{"mapImage":"b.png","origin":"bottom-left","mapBounds":[[0,0],[100,200]],"categories":[],
+          "markers":[{"categoryId":"1","position":[25,50],"popup":{"title":"X"}}]}""")
+        // ordine "yx" (predefinito): position = [y, x]; origine in basso: la y si ribalta
+        assertEquals(0.25, yx.fx(yx.markers[0])); assertEquals(0.75, yx.fy(yx.markers[0]))
+    }
+
+    @Test fun wikidataPick() {
+        val ents = obj("""{"entities":{
+          "Q1":{"labels":{"en":{"value":"Hollow Knight: Silksong"}},"claims":{"P31":[{"mainsnak":{"datavalue":{"value":{"id":"Q7889"}}}}]}},
+          "Q2":{"labels":{"en":{"value":"Hollow Knight"}},"sitelinks":{"itwiki":{"title":"Hollow Knight"},"enwiki":{"title":"Hollow Knight"}},
+            "claims":{"P31":[{"mainsnak":{"datavalue":{"value":{"id":"Q7889"}}}}],"P4073":[{"mainsnak":{"datavalue":{"value":"hollowknight"}}}],
+              "P6262":[{"mainsnak":{"datavalue":{"value":"hollowknight:Hollow_Knight"}}}],"P1733":[{"mainsnak":{"datavalue":{"value":"367520"}}}]}},
+          "Q3":{"labels":{"en":{"value":"Hollow Knight"}},"claims":{"P31":[{"mainsnak":{"datavalue":{"value":{"id":"Q5"}}}}]}}}}""")
+        val l = GameLinks.pick(Game(id = "a", titolo = "Hollow Knight"), ents, listOf("Q1", "Q3", "Q2"))
+        assertNotNull(l); assertEquals("Q2", l.wikidata); assertEquals("https://hollowknight.fandom.com/api.php", l.fandomApi)
+        assertEquals("Hollow Knight", l.fandomTitle); assertEquals("Hollow Knight", l.wikipediaIt)
+        assertNull(GameLinks.pick(Game(id = "b", titolo = "Celeste"), ents, listOf("Q1", "Q2", "Q3")))
+    }
+
+    @Test fun wikipediaSections() {
+        val s = Wikipedia.sections("Intro testo.\n\n== Trama ==\nStoria.\n=== Personaggi ===\nKnight.\n== Note ==\nx\n== Collegamenti esterni ==\ny", "Introduzione")
+        assertEquals(listOf("Introduzione", "Trama", "Trama › Personaggi"), s.map { it.first })
+    }
+
+    @Test fun achievements() {
+        val schema = obj("""{"game":{"availableGameStats":{"achievements":[
+          {"name":"A1","displayName":"Primo","description":"Inizia","icon":"https://i/1.jpg","icongray":"https://i/1g.jpg","hidden":0},
+          {"name":"A2","displayName":"Segreto","hidden":1,"icon":"x","icongray":"y"}]}}}""")
+        val player = obj("""{"playerstats":{"achievements":[{"apiname":"A1","achieved":1,"unlocktime":1700000000},{"apiname":"A2","achieved":0,"unlocktime":0}],"success":true}}""")
+        val global = obj("""{"achievementpercentages":{"achievements":[{"name":"A2","percent":"3.5"},{"name":"A1","percent":80.1}]}}""")
+        val a = SteamAchievements.merge(schema, player, global)
+        assertEquals(listOf("A1", "A2"), a.map { it.id }); assertTrue(a[0].unlocked); assertTrue(a[1].hidden); assertEquals(3.5, a[1].globalPct)
+    }
+
+    @Test fun backupWithGuide() {
+        val g = listOf(Game(id = "x", titolo = "Hades"))
+        val guide = mapOf("x" to GuideData(checklist = listOf(CheckItem("1", "Battere Ade", true)), trovati = mapOf("Map:A" to listOf("m1"))))
+        val r = parseBackup(exportBackup(g, 0, "t", guide))
+        assertEquals(guide, r.guide)
+    }
+}

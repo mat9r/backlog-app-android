@@ -98,7 +98,14 @@ class Repo(private val ctx: Context) {
         set(v) { prefs.edit().putString("steamKey", v.trim()).apply() }
     var steamProfile: String
         get() = prefs.getString("steamProfile", "") ?: ""
-        set(v) { prefs.edit().putString("steamProfile", v.trim()).apply() }
+        set(v) {
+            if (v.trim() != steamProfile) prefs.edit().remove("steamId64").apply()
+            prefs.edit().putString("steamProfile", v.trim()).apply()
+        }
+    /** SteamID64 ricavato dal profilo (per gli obiettivi), salvato per non chiederlo ogni volta. */
+    var steamId64: String?
+        get() = prefs.getString("steamId64", null)
+        set(v) { prefs.edit().putString("steamId64", v).apply() }
 
     var notificati: Set<String>
         get() = prefs.getStringSet("notificati", emptySet()) ?: emptySet()

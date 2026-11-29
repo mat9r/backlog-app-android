@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.exifinterface.media.ExifInterface
 import it.backlog.core.exportBackup
+import it.backlog.app.BacklogApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -45,7 +46,8 @@ object AutoBackup {
         val name = "$PREFIX${LocalDate.now()}.json"
         existing.filter { it.first == name }.forEach { DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, it.second)) }
         val doc = DocumentsContract.createDocument(cr, root, "application/json", name) ?: error("Impossibile creare il file")
-        val text = exportBackup(repo.allGames(), repo.obiettivo, OffsetDateTime.now().toString())
+        val guide = (ctx.applicationContext as BacklogApp).guide.all()
+        val text = exportBackup(repo.allGames(), repo.obiettivo, OffsetDateTime.now().toString(), guide)
         cr.openOutputStream(doc, "wt")!!.use { it.write(text.toByteArray()) }
         existing.filter { it.first != name }.sortedByDescending { it.first }.drop(KEEP - 1).forEach {
             runCatching { DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, it.second)) }

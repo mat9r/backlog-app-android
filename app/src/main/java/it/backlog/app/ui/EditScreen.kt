@@ -67,7 +67,7 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditScreen(vm: MainViewModel, gameId: String?, onBack: () -> Unit) {
+fun EditScreen(vm: MainViewModel, gameId: String?, onGuide: (String) -> Unit = {}, onBack: () -> Unit) {
     val isNew = gameId == null
     var g by remember { mutableStateOf<Game?>(if (isNew) Game(id = vm.newId(), titolo = "") else null) }
     val all by vm.games.collectAsState()
@@ -86,6 +86,7 @@ fun EditScreen(vm: MainViewModel, gameId: String?, onBack: () -> Unit) {
                 title = { Text(if (isNew) "Nuovo gioco" else "Scheda del gioco") },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } },
                 actions = {
+                    if (!isNew) TextButton({ onGuide(gameId!!) }) { Text("Guida") }
                     if (!isNew) IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Elimina") }
                     TextButton(
                         enabled = g?.titolo?.isNotBlank() == true,

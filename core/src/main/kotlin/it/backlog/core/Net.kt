@@ -22,6 +22,17 @@ class Net(val client: OkHttpClient = defaultClient()) {
         return exec(rb.build())
     }
 
+    /**
+     * Come [get], ma se non c'è rete usa la copia salvata nella cache del client (se il client ne ha una):
+     * così le pagine delle guide già aperte si leggono anche offline.
+     */
+    fun getOrCache(url: String, headers: Map<String, String> = emptyMap()): String = try {
+        get(url, headers)
+    } catch (e: NetError) {
+        if (e.code != 0 || client.cache == null) throw e
+        try { get(url, headers + ("Cache-Control" to "only-if-cached, max-stale=31536000")) } catch (e2: NetError) { throw e }
+    }
+
     fun postJson(url: String, json: String, headers: Map<String, String> = emptyMap()): String {
         val rb = Request.Builder().url(url).header("User-Agent", BROWSER_UA)
             .post(json.toRequestBody("application/json".toMediaType()))

@@ -5,6 +5,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import it.backlog.app.data.GuideRepo
 import it.backlog.app.data.Repo
 import it.backlog.app.data.SelfUpdate
 import it.backlog.app.work.Updater
@@ -16,11 +17,14 @@ class BacklogApp : Application(), ImageLoaderFactory {
         private set
     lateinit var selfUpdate: SelfUpdate
         private set
+    lateinit var guide: GuideRepo
+        private set
 
     override fun onCreate() {
         super.onCreate()
         repo = Repo(this)
         selfUpdate = SelfUpdate(this)
+        guide = GuideRepo(this, repo)
         Updater.scheduleVersionCheck(this)
         Updater.schedule(this)
         Updater.scheduleBackup(this)

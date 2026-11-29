@@ -60,7 +60,7 @@ private val ORDINI = listOf("recenti" to "Aggiunti di recente", "titolo" to "Tit
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
-    games: List<Game>?, enriching: Boolean, onOpen: (String) -> Unit,
+    games: List<Game>?, enriching: Boolean, onOpen: (String) -> Unit, onGuide: (String) -> Unit,
     selected: Set<String>?, onSelected: (Set<String>?) -> Unit, onVisible: (List<String>) -> Unit,
     contentPadding: PaddingValues,
 ) {
@@ -94,6 +94,20 @@ fun LibraryScreen(
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) { Hud(list) }
+        val playing = list.filter { it.stato == Stato.IN_CORSO.key }.sortedByDescending { it.inizio }
+        if (playing.isNotEmpty() && selected == null) item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("GUIDE DEI GIOCHI IN CORSO", fontSize = 10.sp, letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    playing.forEach { g ->
+                        androidx.compose.material3.AssistChip(
+                            onClick = { onGuide(g.id) },
+                            label = { Text("📖 " + g.titolo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                }
+            }
+        }
         if (enriching) item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Text("Cerco copertine e durate online…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

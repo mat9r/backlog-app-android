@@ -1,5 +1,9 @@
 package it.backlog.app.work
 
+import it.backlog.core.Editorial
+import it.backlog.core.UsatoResult
+import it.backlog.core.UsatoSearch
+import it.backlog.core.Uscita
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -129,7 +133,7 @@ class Updater(private val ctx: Context, private val repo: Repo) {
 
         // uscite
         val old = repo.loadUscite()
-        val fresh = ArrayList<it.backlog.core.Uscita>()
+        val fresh = ArrayList<Uscita>()
         val refreshed = HashSet<String>()
         try {
             val r = Releases.fromNintendo(nintendo.releases(), today)
@@ -141,6 +145,17 @@ class Updater(private val ctx: Context, private val repo: Repo) {
             if (r.size >= 30) { fresh += r; refreshed += "Steam"; ok("Uscite Steam", "${r.size} giochi") }
             else repo.setEsito(EsitoFonte("Uscite Steam", false, "risposta troppo scarsa: tenute le uscite precedenti", now()))
         } catch (e: Exception) { ko("Uscite Steam", e) }
+        // calendari dei siti di notizie (come nella versione web): meno affidabili, quindi solo se la pagina dà abbastanza righe
+        for ((url, plat, fonte) in listOf(
+            Triple(Editorial.NINTENDO_LIFE, "Switch 2", "Nintendo Life"),
+            Triple(Editorial.LEVVVEL, "PC", "Levvvel"),
+        )) {
+            try {
+                val r = Editorial.parse(net.get(url), plat, fonte, today)
+                if (r.size >= 40) { fresh += r; refreshed += fonte; ok("Uscite $fonte", "${r.size} giochi") }
+                else repo.setEsito(EsitoFonte("Uscite $fonte", false, "pagina cambiata (${r.size} righe lette): tenute le uscite precedenti", now()))
+            } catch (e: Exception) { ko("Uscite $fonte", e) }
+        }
         if (refreshed.isNotEmpty()) {
             val merged = Releases.merge(old.uscite, fresh, refreshed, today)
             repo.saveUscite(UsciteData(today.toString(), merged))
@@ -149,7 +164,43 @@ class Updater(private val ctx: Context, private val repo: Repo) {
 
         msgs += enrich(null)
         notifyWishlist(today)
+        usatoWishlist()
         msgs.joinToString(", ")
+    }
+
+    /** Offerte usato di un gioco (Switch / Switch 2). */
+    suspend fun usato(id: String): UsatoResult? = withContext(Dispatchers.IO) {
+        val g = repo.game(id) ?: return@withContext null
+        val r = UsatoSearch(net).search(g, java.time.OffsetDateTime.now().toString())
+        repo.saveUsato(id, r)
+        val bad = r.siti.filterValues { v -> v == "bloccato" || v == "non disponibile" }.keys
+        if (bad.size == r.siti.size) repo.setEsito(EsitoFonte("Offerte usato", false, "nessun sito ha risposto", now()))
+        else ok("Offerte usato", if (bad.isEmpty()) "tutti i siti ok" else "non disponibili: " + bad.joinToString(", "))
+        r
+    }
+
+    /** Controllo settimanale della wishlist Switch (formato fisico o indifferente) e avviso se un'offerta è sotto il tuo prezzo. */
+    private suspend fun usatoWishlist() {
+        val wl = repo.allGames().filter { g -> g.wl && g.wlFormato != "Digitale" && g.tuttePiattaforme.any { it == "Switch" || it == "Switch 2" } }.take(25)
+        if (wl.isEmpty()) return
+        val done = repo.notificati.toMutableSet()
+        val lines = ArrayList<String>()
+        for (g in wl) {
+            val r = runCatching { usato(g.id) }.getOrNull() ?: continue
+            val best = r.migliore ?: r.nuovo?.prezzo
+            if (r.sottoSoglia && best != null) {
+                val tag = "usato:" + g.id + "@" + best
+                if (done.add(tag)) {
+                    val o = r.offerte.firstOrNull()
+                    lines += "${g.titolo}: " + (if (o != null) "${UsatoSearch.fmt(o.totale)} su ${o.sito}" else "nuovo a ${UsatoSearch.fmt(r.nuovo!!.prezzo)}") +
+                        " (il tuo massimo è ${UsatoSearch.fmt(g.wlPrezzo!!)})"
+                }
+            }
+            delay(1500)
+        }
+        if (lines.isEmpty()) return
+        repo.notificati = done
+        notify(ctx, if (lines.size == 1) "Offerta sotto il tuo prezzo" else "${lines.size} offerte sotto il tuo prezzo", lines.joinToString("\n"))
     }
 
     private fun isMetered(): Boolean =
@@ -215,6 +266,11 @@ class Updater(private val ctx: Context, private val repo: Repo) {
             WorkManager.getInstance(ctx).enqueueUniqueWork(ENRICH, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
 
+        fun usatoSoon(ctx: Context, id: String) {
+            val req = OneTimeWorkRequestBuilder<UsatoWorker>().setConstraints(netOk).setInputData(workDataOf("id" to id)).build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork("usato-$id", ExistingWorkPolicy.REPLACE, req)
+        }
+
         fun notify(ctx: Context, title: String, text: String) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Wishlist e uscite", NotificationManager.IMPORTANCE_DEFAULT))
@@ -240,6 +296,14 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         return try {
             Updater(app, app.repo).weekly(); Result.success()
         } catch (e: Exception) { if (runAttemptCount < 2) Result.retry() else Result.failure() }
+    }
+}
+
+class UsatoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as BacklogApp
+        val id = inputData.getString("id") ?: return Result.failure()
+        return try { Updater(app, app.repo).usato(id); Result.success() } catch (e: Exception) { Result.failure() }
     }
 }
 

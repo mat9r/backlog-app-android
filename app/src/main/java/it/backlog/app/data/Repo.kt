@@ -1,5 +1,6 @@
 package it.backlog.app.data
 
+import it.backlog.core.UsatoResult
 import android.content.Context
 import it.backlog.core.Catalog
 import it.backlog.core.EsitoFonte
@@ -20,6 +21,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -161,6 +164,26 @@ class Repo(private val ctx: Context) {
         tmp.renameTo(uscFile)
         _uscite.value = d
         changed()
+    }
+
+    // ---------- offerte usato ----------
+    private val usatoFile get() = File(ctx.filesDir, "usato.json")
+    private val usatoSer = MapSerializer(String.serializer(), UsatoResult.serializer())
+    private val _usato = MutableStateFlow<Map<String, UsatoResult>>(emptyMap())
+    val usato: StateFlow<Map<String, UsatoResult>> = _usato.asStateFlow()
+    private val usatoLock = Mutex()
+
+    suspend fun loadUsato(): Map<String, UsatoResult> = withContext(Dispatchers.IO) {
+        if (_usato.value.isEmpty() && usatoFile.exists()) runCatching { _usato.value = JSON.decodeFromString(usatoSer, usatoFile.readText()) }
+        _usato.value
+    }
+
+    suspend fun saveUsato(id: String, r: UsatoResult) = usatoLock.withLock {
+        withContext(Dispatchers.IO) {
+            val m = loadUsato() + (id to r)
+            usatoFile.writeText(JSON.encodeToString(usatoSer, m))
+            _usato.value = m
+        }
     }
 
     private fun asset(name: String) = ctx.assets.open(name).bufferedReader().use { it.readText() }

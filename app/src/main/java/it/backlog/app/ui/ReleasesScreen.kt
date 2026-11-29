@@ -96,7 +96,7 @@ fun ReleasesScreen(
                     FilterChip(minori, { minori = !minori }, label = { Text("Anche minori") })
                     FilterChip(passate, { passate = !passate }, label = { Text("Già uscite") })
                 }
-                Text("${list.size} uscite · fonti: sito Nintendo, Steam" + (if (data?.uscite?.any { "Levvvel" in it.fonti || "Nintendo Life" in it.fonti } == true) ", calendario della versione web" else ""),
+                Text("${list.size} uscite · fonti: sito Nintendo, Steam, Nintendo Life, Levvvel",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

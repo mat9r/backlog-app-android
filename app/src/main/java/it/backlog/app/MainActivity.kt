@@ -106,6 +106,7 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
     val obiettivo by vm.obiettivo.collectAsState()
     val backupInfo by vm.backupInfo.collectAsState()
     val steamBusy by vm.steamBusy.collectAsState()
+    val usato by vm.usato.collectAsState()
     val steamError by vm.steamError.collectAsState()
     val steamPreview by vm.steamPreview.collectAsState()
     val snack = remember { SnackbarHostState() }
@@ -167,7 +168,7 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
         NavHost(tabs, startDestination = "libreria") {
             composable("libreria") { LibraryScreen(games, enriching, open, selected, { selected = it?.takeIf { s -> s.isNotEmpty() } }, { visible = it }, pad) }
             composable("uscite") { ReleasesScreen(uscite, games, updating, vm::updateNow, { u, w -> vm.addFromRelease(u, w) }, pad) }
-            composable("wishlist") { WishlistScreen(games, uscite, open, { vm.bought(it) }, pad) }
+            composable("wishlist") { WishlistScreen(games, uscite, usato, open, { vm.bought(it) }, pad) }
             composable("statistiche") { StatsScreen(games, obiettivo, vm::setObiettivo, pad) }
             composable("impostazioni") {
                 SettingsScreen(

@@ -22,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.backlog.core.Game
+import it.backlog.core.UsatoResult
+import it.backlog.core.UsatoSearch
 import it.backlog.core.UsciteData
 import it.backlog.core.titleKey
 import java.time.LocalDate
@@ -29,7 +31,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-fun WishlistScreen(games: List<Game>?, uscite: UsciteData?, onOpen: (String) -> Unit, onBought: (String) -> Unit, contentPadding: PaddingValues) {
+fun WishlistScreen(games: List<Game>?, uscite: UsciteData?, usato: Map<String, UsatoResult>, onOpen: (String) -> Unit, onBought: (String) -> Unit, contentPadding: PaddingValues) {
     val uri = LocalUriHandler.current
     val today = LocalDate.now()
     val rel = uscite?.uscite.orEmpty().filter { it.precisione != "tba" && it.inizio.isNotEmpty() }.associateBy { titleKey(it.titolo) }
@@ -65,6 +67,15 @@ fun WishlistScreen(games: List<Game>?, uscite: UsciteData?, onOpen: (String) -> 
                         Text(listOfNotNull(g.piattaforma, g.wlFormato.ifEmpty { null }, when_).joinToString(" · "), fontSize = 12.5.sp,
                             color = if (d != null && d.isAfter(today) && d.isBefore(today.plusDays(8))) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         g.wlNegozio.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        usato[g.id]?.let { r ->
+                            val best = r.migliore
+                            if (best != null || r.nuovo != null) Text(
+                                listOfNotNull(best?.let { b -> "usato da " + UsatoSearch.fmt(b) }, r.nuovo?.let { n -> "nuovo " + UsatoSearch.fmt(n.prezzo) }).joinToString(" · ") +
+                                    if (r.sottoSoglia) " · sotto il tuo prezzo!" else "",
+                                fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (r.sottoSoglia) LocalPalette.current.done.fg else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         g.wlPrezzo?.let { Text("max ${String.format(Locale.ITALY, "%.2f", it)} €", fontWeight = FontWeight.Bold) }

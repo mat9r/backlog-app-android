@@ -60,6 +60,7 @@ import it.backlog.core.Game
 import it.backlog.core.PIATTAFORME
 import it.backlog.core.PRIORITA
 import it.backlog.core.Stato
+import it.backlog.core.UsatoSearch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -278,6 +279,7 @@ private fun Form(vm: MainViewModel, g: Game, isNew: Boolean, onCover: (String) -
             }
         }
     }
+    if (!isNew && g.tuttePiattaforme.any { it == "Switch" || it == "Switch 2" }) UsatoSection(vm, g)
     HorizontalDivider()
     OutlinedTextField(g.copertinaUrl.orEmpty(), { set(g.copy(copertinaUrl = it.trim().ifEmpty { null })) },
         label = { Text("Indirizzo della copertina (facoltativo)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -309,4 +311,55 @@ private fun DateField(label: String, value: String, modifier: Modifier, onChange
         placeholder = { Text("AAAA-MM-GG") }, isError = !ok, modifier = modifier,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
+}
+
+@Composable
+private fun UsatoSection(vm: MainViewModel, g: Game) {
+    val all by vm.usato.collectAsState()
+    val running by vm.usatoRunning.collectAsState()
+    val r = all[g.id]
+    val uri = LocalUriHandler.current
+    val busy = g.id in running
+    SectionCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Offerte usato", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                OutlinedButton({ vm.searchUsato(g.id) }, enabled = !busy) {
+                    if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text(if (r == null) "Cerca usato" else "Aggiorna")
+                }
+            }
+            if (r == null) Text("Cerca su CEX, Subito, Vinted e Amazon (prezzo del nuovo). I giochi in wishlist si controllano da soli ogni settimana.",
+                fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else {
+                Text(r.consiglio, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (r.sottoSoglia) LocalPalette.current.done.fg else MaterialTheme.colorScheme.onSurface)
+                r.nuovo?.let { n ->
+                    Row(Modifier.fillMaxWidth().clickable { uri.openUri(n.link) }.padding(vertical = 2.dp)) {
+                        Text("Nuovo · ${n.sito}", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(UsatoSearch.fmt(n.prezzo), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+                r.offerte.forEach { o ->
+                    Column(Modifier.fillMaxWidth().clickable { uri.openUri(o.link) }.padding(vertical = 4.dp)) {
+                        Row {
+                            Text(o.sito, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.width(60.dp))
+                            Text(o.titolo, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(" " + UsatoSearch.fmt(o.totale), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                        Text(
+                            listOfNotNull(
+                                "${UsatoSearch.fmt(o.prezzo)} + spedizione ${o.spedizione?.let { s -> UsatoSearch.fmt(s) } ?: "?"}" + if (o.stima) " (stima)" else "",
+                                o.condizioni.ifEmpty { null }, o.note.ifEmpty { null },
+                            ).joinToString(" · "),
+                            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    "Controllato il ${r.aggiornato.take(10)} · " + r.siti.entries.joinToString(" · ") { (k, v) -> "$k: $v" } + " · eBay e Wallapop non controllati",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }

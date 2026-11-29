@@ -1,5 +1,6 @@
 package it.backlog.app
 
+import it.backlog.core.SteamLibrary
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -64,8 +66,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val backupInfo = repo.backupInfo
     fun setObiettivo(n: Int) { repo.obiettivo = n.coerceIn(0, 999) }
 
+    val usato = repo.usato
+    private val usatoWork = MutableStateFlow<Set<String>>(emptySet())
+    /** id dei giochi con una ricerca dell'usato in corso */
+    val usatoRunning: StateFlow<Set<String>> = usatoWork
+    fun searchUsato(id: String) {
+        Updater.usatoSoon(ctx, id)
+        usatoWork.value = usatoWork.value + id
+        viewModelScope.launch {
+            wm.getWorkInfosForUniqueWorkFlow("usato-$id").first { l -> l.isNotEmpty() && l.all { w -> w.state.isFinished } }
+            usatoWork.value = usatoWork.value - id
+        }
+        message = "Cerco offerte su CEX, Subito, Vinted e Amazon…"
+    }
+
     init {
         viewModelScope.launch { repo.loadUscite() }
+        viewModelScope.launch { repo.loadUsato() }
         viewModelScope.launch { repo.catalog() } // carica i cataloghi in anticipo: la ricerca sarà istantanea
     }
 
@@ -127,7 +144,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- libreria Steam ----------
-    data class SteamPreview(val tutti: it.backlog.core.SteamLibrary.Companion.Plan, val giocati: it.backlog.core.SteamLibrary.Companion.Plan, val totale: Int)
+    data class SteamPreview(val tutti: SteamLibrary.Companion.Plan, val giocati: SteamLibrary.Companion.Plan, val totale: Int)
     val steamBusy = MutableStateFlow(false)
     val steamPreview = MutableStateFlow<SteamPreview?>(null)
     val steamError = MutableStateFlow<String?>(null)
@@ -138,16 +155,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repo.steamKey = key; repo.steamProfile = profile
         steamBusy.value = true; steamError.value = null; steamPreview.value = null
         try {
-            val lib = it.backlog.core.SteamLibrary(net)
+            val lib = SteamLibrary(net)
             val owned = withContext(Dispatchers.IO) { lib.owned(key.trim(), lib.resolve(key.trim(), profile)) }
             val existing = repo.allGames()
             val now = System.currentTimeMillis()
             steamPreview.value = SteamPreview(
-                it.backlog.core.SteamLibrary.plan(existing, owned, onlyPlayed = false, newId = ::newId, now = now),
-                it.backlog.core.SteamLibrary.plan(existing, owned, onlyPlayed = true, newId = ::newId, now = now),
+                SteamLibrary.plan(existing, owned, onlyPlayed = false, newId = ::newId, now = now),
+                SteamLibrary.plan(existing, owned, onlyPlayed = true, newId = ::newId, now = now),
                 owned.size,
             )
-        } catch (e: it.backlog.core.SteamLibrary.SteamProblem) {
+        } catch (e: SteamLibrary.SteamProblem) {
             steamError.value = e.message
         } catch (e: Exception) {
             steamError.value = "Steam non raggiungibile: controlla la connessione"

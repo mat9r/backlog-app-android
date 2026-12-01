@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun rememberMapGenieOpener(): (Game) -> Unit {
     val ctx = LocalContext.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val guide = (ctx.applicationContext as BacklogApp).guide
     val scope = rememberCoroutineScope()
     var choose by remember { mutableStateOf<List<SavedLink>?>(null) }
@@ -43,7 +44,7 @@ fun rememberMapGenieOpener(): (Game) -> Unit {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     links.forEach { l ->
-                        Column(Modifier.fillMaxWidth().clickable { choose = null; openInApp(ctx, l.url) }.padding(vertical = 8.dp)) {
+                        Column(Modifier.fillMaxWidth().clickable { choose = null; uri.openUri(l.url) }.padding(vertical = 8.dp)) {
                             Text(l.nome, fontWeight = FontWeight.SemiBold)
                             Text(l.url.removePrefix("https://"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -57,12 +58,12 @@ fun rememberMapGenieOpener(): (Game) -> Unit {
         val d = guide.data(g.id).value
         val links = buildList { d.mapGenie?.let { add(SavedLink("Pagina del gioco", it)) }; addAll(d.mapGenieMappe) }
         when {
-            links.size == 1 -> openInApp(ctx, links[0].url)
+            links.size == 1 -> uri.openUri(links[0].url)
             links.size > 1 -> choose = links
             else -> scope.launch {
                 val found = guide.findMapGenie(g.titolo)
-                if (found != null) { guide.update(g.id) { it.copy(mapGenie = found) }; openInApp(ctx, found) }
-                else openInApp(ctx, "https://www.google.com/search?q=" + NintendoEu.enc("site:mapgenie.io ${g.titolo}"))
+                if (found != null) { guide.update(g.id) { it.copy(mapGenie = found) }; uri.openUri(found) }
+                else uri.openUri("https://www.google.com/search?q=" + NintendoEu.enc("site:mapgenie.io ${g.titolo}"))
             }
         }
     }

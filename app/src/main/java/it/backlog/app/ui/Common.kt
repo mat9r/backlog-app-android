@@ -135,12 +135,3 @@ fun fmtOre(h: Double?): String = when {
     else -> String.format(java.util.Locale.ITALY, "%.1f h", h)
 }
 
-/** Apre un sito in una scheda di Chrome dentro l'app (resta il sito originale, con i suoi login), altrimenti nel browser. */
-fun openInApp(ctx: android.content.Context, url: String) {
-    val uri = android.net.Uri.parse(url)
-    try {
-        androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(ctx, uri)
-    } catch (e: Exception) {
-        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-}

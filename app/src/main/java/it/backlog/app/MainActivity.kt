@@ -30,6 +30,7 @@ import it.backlog.app.ui.SteamUi
 import it.backlog.app.ui.UpdateBanner
 import it.backlog.app.ui.GuideScreen
 import it.backlog.app.ui.MapScreen
+import it.backlog.app.ui.WebScreen
 import it.backlog.app.ui.MapSource
 import it.backlog.app.ui.WikiPageScreen
 import android.net.Uri
@@ -90,7 +91,21 @@ private fun App(vm: MainViewModel = viewModel()) {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as BacklogApp
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    // Tutti i link http(s) dell'app si aprono nel browser interno; gli altri (mail, app…) li apre il telefono.
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val uriHandler = remember(nav) {
+        object : androidx.compose.ui.platform.UriHandler {
+            override fun openUri(uri: String) {
+                if (uri.startsWith("http://") || uri.startsWith("https://")) nav.navigate("web?u=" + Uri.encode(uri))
+                else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(uri))) }
+            }
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides uriHandler) {
     NavHost(nav, startDestination = "main") {
+        composable("web?u={u}", arguments = listOf(navArgument("u") { type = NavType.StringType; defaultValue = "" })) { e ->
+            WebScreen(e.arguments?.getString("u").orEmpty()) { nav.popBackStack() }
+        }
         composable("main") { Main(vm, nav) }
         composable("gioco/nuovo") { EditScreen(vm, null) { nav.popBackStack() } }
         composable("gioco/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
@@ -125,6 +140,7 @@ private fun App(vm: MainViewModel = viewModel()) {
             val api = app.guide.data(id).value.wikiApi.orEmpty()
             MapScreen(id, api, MapSource.Personal(e.arguments?.getString("m").orEmpty()), onBack = { nav.popBackStack() }, onPage = { t -> if (api.isNotEmpty()) nav.navigate(wikiRoute(id, api, t)) })
         }
+    }
     }
 }
 

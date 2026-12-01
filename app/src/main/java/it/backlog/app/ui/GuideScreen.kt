@@ -275,6 +275,7 @@ private fun PageRow(title: String, snippet: String?, onClick: () -> Unit) {
 @Composable
 private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, onPersonalMap: (String) -> Unit) {
     val ctx = LocalContext.current
+    val uri = LocalUriHandler.current
     val guide = (ctx.applicationContext as BacklogApp).guide
     val scope = rememberCoroutineScope()
     val api = data.wikiApi
@@ -345,7 +346,7 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Map Genie", fontWeight = FontWeight.Bold)
-                    Hint("Si apre dentro l'app con il sito originale: accedi una volta al tuo account e restano le funzioni Pro e i tuoi progressi.")
+                    Hint("Si apre dentro l'app con il sito originale: accedi una volta al tuo account (con email e password) e restano le funzioni Pro e i tuoi progressi.")
                     Button({ openMG(g) }) { Text("Apri Map Genie") }
                     data.mapGenie?.let { u ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -355,7 +356,7 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
                     }
                     data.mapGenieMappe.forEach { l ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(l.nome, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).clickable { openInApp(ctx, l.url) })
+                            Text(l.nome, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).clickable { uri.openUri(l.url) })
                             IconButton({ scope.launch { guide.update(g.id) { d -> d.copy(mapGenieMappe = d.mapGenieMappe - l) } } }) { Icon(Icons.Filled.Clear, "Togli") }
                         }
                     }
@@ -540,7 +541,7 @@ private fun AchRow(a: SteamAchievements.Ach) {
 // ---------------------------------------------------------------- Link
 @Composable
 private fun LinksTab(g: Game, data: GuideData) {
-    val ctx = LocalContext.current
+    val uri = LocalUriHandler.current
     val guide = (LocalContext.current.applicationContext as BacklogApp).guide
     val enc = { s: String -> NintendoEu.enc(s) }
     var wikiUrl by remember(data.wikiApi, data.wikiTitle) { mutableStateOf<String?>(null) }
@@ -561,7 +562,7 @@ private fun LinksTab(g: Game, data: GuideData) {
         add("Discussioni su Reddit" to "https://www.reddit.com/search/?q=" + enc(g.titolo))
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(links) { (name, url) -> PageRow(name, url.removePrefix("https://").take(60)) { openInApp(ctx, url) } }
-        item { Hint("I siti si aprono dentro l'app, in una scheda di Chrome.") }
+        items(links) { (name, url) -> PageRow(name, url.removePrefix("https://").take(60)) { uri.openUri(url) } }
+        item { Hint("I siti si aprono dentro l'app.") }
     }
 }

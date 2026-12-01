@@ -22,7 +22,12 @@ data class GuideData(
     val mappe: List<PersonalMap> = emptyList(),
     /** indirizzo della mappa del gioco su Map Genie (si apre nell'app, senza copiarne i dati) */
     val mapGenie: String? = null,
+    /** link salvati a singole mappe di Map Genie (es. una regione), da aprire con un tocco */
+    val mapGenieMappe: List<SavedLink> = emptyList(),
 )
+
+@Serializable
+data class SavedLink(val nome: String, val url: String)
 
 /**
  * Mappa personale: un'immagine con i segnaposti messi dall'utente.

@@ -66,6 +66,7 @@ import it.backlog.core.MediaWiki
 import it.backlog.core.NintendoEu
 import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
+import it.backlog.core.SavedLink
 import it.backlog.core.WikiArticle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -306,9 +307,10 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
         }
     }
     // Map Genie
-    var mgBusy by remember { mutableStateOf(false) }
+    val openMG = rememberMapGenieOpener()
     var mgAsk by remember { mutableStateOf(false) }
     var mgUrl by remember { mutableStateOf("") }
+    var mgName by remember { mutableStateOf("") }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // ---- mappe personali
@@ -343,34 +345,30 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Map Genie", fontWeight = FontWeight.Bold)
-                    Hint("Mappe molto complete: si aprono dentro l'app con il sito originale, quindi restano il tuo account e i progressi salvati su Map Genie.")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button({
-                            val saved = data.mapGenie
-                            if (saved != null) openInApp(ctx, saved)
-                            else {
-                                mgBusy = true
-                                scope.launch {
-                                    val found = guide.findMapGenie(g.titolo)
-                                    mgBusy = false
-                                    if (found != null) { guide.update(g.id) { it.copy(mapGenie = found) }; openInApp(ctx, found) }
-                                    else { mgAsk = true; openInApp(ctx, "https://www.google.com/search?q=" + NintendoEu.enc("site:mapgenie.io ${g.titolo}")) }
-                                }
-                            }
-                        }, enabled = !mgBusy) { Text(if (mgBusy) "Cerco…" else "Apri Map Genie") }
-                        if (data.mapGenie != null) TextButton({ mgAsk = true; mgUrl = data.mapGenie.orEmpty() }) { Text("Cambia indirizzo") }
-                    }
-                    if (mgAsk) {
-                        Hint("Se hai trovato la pagina giusta, copiane l'indirizzo e incollalo qui: la prossima volta si apre subito.")
+                    Hint("Si apre dentro l'app con il sito originale: accedi una volta al tuo account e restano le funzioni Pro e i tuoi progressi.")
+                    Button({ openMG(g) }) { Text("Apri Map Genie") }
+                    data.mapGenie?.let { u ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(mgUrl, { mgUrl = it.trim() }, placeholder = { Text("https://mapgenie.io/…") }, singleLine = true, modifier = Modifier.weight(1f))
-                            Spacer(Modifier.width(8.dp))
-                            TextButton({
-                                val u = mgUrl
-                                scope.launch { guide.update(g.id) { it.copy(mapGenie = u) } }
-                                mgAsk = false
-                            }, enabled = mgUrl.startsWith("https://mapgenie.io/")) { Text("Salva") }
+                            Text("Pagina del gioco: " + u.removePrefix("https://mapgenie.io/"), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            IconButton({ scope.launch { guide.update(g.id) { it.copy(mapGenie = null) } } }) { Icon(Icons.Filled.Clear, "Togli") }
                         }
+                    }
+                    data.mapGenieMappe.forEach { l ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(l.nome, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).clickable { openInApp(ctx, l.url) })
+                            IconButton({ scope.launch { guide.update(g.id) { d -> d.copy(mapGenieMappe = d.mapGenieMappe - l) } } }) { Icon(Icons.Filled.Clear, "Togli") }
+                        }
+                    }
+                    TextButton({ mgAsk = !mgAsk }) { Text(if (mgAsk) "Chiudi" else "+ Salva il link di una mappa") }
+                    if (mgAsk) {
+                        Hint("In Map Genie apri la mappa che ti serve (es. una regione), copia l'indirizzo dal menu ⋮ → Condividi o Copia link, e incollalo qui.")
+                        OutlinedTextField(mgName, { mgName = it }, label = { Text("Nome (es. Limgrave)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(mgUrl, { mgUrl = it.trim() }, label = { Text("Indirizzo") }, placeholder = { Text("https://mapgenie.io/…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Button({
+                            val l = SavedLink(mgName.trim().ifEmpty { mgUrl.substringAfterLast('/') }, mgUrl)
+                            scope.launch { guide.update(g.id) { d -> d.copy(mapGenieMappe = d.mapGenieMappe + l, mapGenie = d.mapGenie ?: mgUrl.split('/').take(4).joinToString("/")) } }
+                            mgAsk = false; mgName = ""; mgUrl = ""
+                        }, enabled = mgUrl.startsWith("https://mapgenie.io/")) { Text("Salva") }
                     }
                 }
             }

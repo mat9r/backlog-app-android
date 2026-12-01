@@ -69,6 +69,7 @@ fun LibraryScreen(
     var plat by rememberSaveable { mutableStateOf<String?>(null) }
     var ordine by rememberSaveable { mutableStateOf("recenti") }
     val list = games.orEmpty()
+    val openMG = rememberMapGenieOpener()
 
     val fq = fold(q)
     val filtered = list.asSequence()
@@ -104,6 +105,7 @@ fun LibraryScreen(
                             onClick = { onGuide(g.id) },
                             label = { Text("📖 " + g.titolo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
+                        androidx.compose.material3.AssistChip(onClick = { openMG(g) }, label = { Text("🗺 Map Genie") })
                     }
                 }
             }

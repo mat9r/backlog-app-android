@@ -79,6 +79,7 @@ fun EditScreen(vm: MainViewModel, gameId: String?, onGuide: (String) -> Unit = {
         if (live != null && cur != null) g = cur.copy(copertinaUrl = live.copertinaUrl ?: cur.copertinaUrl, hltb = live.hltb ?: cur.hltb, stima = cur.stima ?: live.stima, copertinaEsito = live.copertinaEsito)
     }
     var confirmDelete by remember { mutableStateOf(false) }
+    val openMG = rememberMapGenieOpener()
 
     Scaffold(
         topBar = {
@@ -86,6 +87,7 @@ fun EditScreen(vm: MainViewModel, gameId: String?, onGuide: (String) -> Unit = {
                 title = { Text(if (isNew) "Nuovo gioco" else "Scheda del gioco") },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } },
                 actions = {
+                    if (!isNew) TextButton({ g?.let { openMG(it) } }) { Text("Map Genie") }
                     if (!isNew) TextButton({ onGuide(gameId!!) }) { Text("Guida") }
                     if (!isNew) IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Elimina") }
                     TextButton(

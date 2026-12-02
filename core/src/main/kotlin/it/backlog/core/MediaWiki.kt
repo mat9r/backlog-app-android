@@ -90,27 +90,52 @@ class MediaWiki(private val net: Net, val api: String) {
     }
 
     /** Mappe interattive di Fandom (spazio dei nomi "Map"). */
+    /**
+     * Mappe interattive della wiki: quelle di Fandom (spazio dei nomi "Map") e quelle fatte con l'estensione
+     * DataMaps (usata su wiki.gg e altre wiki). Si escludono i "mixin" e le pagine di servizio delle mappe.
+     */
     fun maps(): List<String> {
-        val nsO = call("action=query&meta=siteinfo&siprop=namespaces")
-        val nss = ((nsO["query"] as? JsonObject)?.get("namespaces") as? JsonObject) ?: return emptyList()
-        val ns = nss.values.mapNotNull { it as? JsonObject }.firstOrNull { n ->
-            n.s("canonical").equals("Map", true) || n.s("name").equals("Map", true) || n.s("name").equals("Mappa", true)
-        }?.get("id")?.let { (it as? JsonPrimitive)?.intOrNull } ?: return emptyList()
-        val o = call("action=query&list=allpages&apnamespace=$ns&aplimit=100")
-        return ((o["query"] as? JsonObject)?.get("allpages") as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.s("title") }
+        val out = LinkedHashSet<String>()
+        runCatching {
+            val nsO = call("action=query&meta=siteinfo&siprop=namespaces")
+            val nss = ((nsO["query"] as? JsonObject)?.get("namespaces") as? JsonObject)
+            val ns = nss?.values?.mapNotNull { it as? JsonObject }?.firstOrNull { n ->
+                n.s("canonical").equals("Map", true) || n.s("name").equals("Map", true) || n.s("name").equals("Mappa", true)
+            }?.get("id")?.let { (it as? JsonPrimitive)?.intOrNull }
+            if (ns != null) {
+                val o = call("action=query&list=allpages&apnamespace=$ns&aplimit=200&apfilterredir=nonredirects")
+                ((o["query"] as? JsonObject)?.get("allpages") as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.s("title") }.forEach { out += it }
+            }
+        }
+        // DataMaps può stare in altri spazi dei nomi: la ricerca per modello di contenuto le trova tutte
+        runCatching {
+            val o = call("action=query&list=search&srsearch=${NintendoEu.enc("contentmodel:datamap")}&srnamespace=*&srlimit=100&srprop=")
+            ((o["query"] as? JsonObject)?.get("search") as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.s("title") }.forEach { out += it }
+        }
+        return out.filter { !isServicePage(it) }
+    }
+
+    private fun content(title: String): String {
+        val o = call("action=query&prop=revisions&rvprop=content&rvslots=main&redirects=1&titles=${NintendoEu.enc(title)}")
+        val page = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray)?.firstOrNull() as? JsonObject ?: throw NetError(-1, "mappa non trovata")
+        val rev = (page["revisions"] as? JsonArray)?.firstOrNull() as? JsonObject ?: throw NetError(-1, "mappa vuota")
+        return ((rev["slots"] as? JsonObject)?.get("main") as? JsonObject)?.s("content") ?: rev.s("content")
     }
 
     fun map(title: String): InteractiveMap {
-        val o = call("action=query&prop=revisions&rvprop=content&rvslots=main&titles=${NintendoEu.enc(title)}")
-        val page = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray)?.firstOrNull() as? JsonObject ?: throw NetError(-1, "mappa non trovata")
-        val rev = (page["revisions"] as? JsonArray)?.firstOrNull() as? JsonObject ?: throw NetError(-1, "mappa vuota")
-        val content = ((rev["slots"] as? JsonObject)?.get("main") as? JsonObject)?.s("content") ?: rev.s("content")
-        val m = InteractiveMap.parse(title, content)
+        val raw = content(title)
+        val m = if (InteractiveMap.isDataMap(raw)) {
+            // i "mixin" sono pagine con definizioni condivise (gruppi, sfondi) che la mappa richiama
+            val mixins = InteractiveMap.mixins(raw).take(6).mapNotNull { mx -> runCatching { content(mx) }.getOrNull() }
+            InteractiveMap.parseDataMap(title, raw, mixins)
+        } else InteractiveMap.parse(title, raw)
         return m.copy(imageUrl = fileUrl(m.imageName, 3000) ?: throw NetError(-1, "immagine della mappa non trovata"))
     }
 
     companion object {
         val HEADERS = mapOf("Api-User-Agent" to "IlMioBacklog/0.1 (app Android)")
+
+        fun isServicePage(t: String) = Regex("(?i)mixin|/doc$|legend|template|sandbox|/test").containsMatchIn(t)
 
         fun parseImages(o: JsonObject): List<WikiImage> {
             val pages = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -181,6 +206,59 @@ data class InteractiveMap(
     companion object {
         private fun JsonElement?.s(): String = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content.orEmpty()
         private fun JsonElement?.d(): Double? = (this as? JsonPrimitive)?.doubleOrNull
+
+        fun isDataMap(json: String): Boolean = runCatching {
+            val o: JsonObject = JSON.parseToJsonElement(json).let { it as JsonObject }
+            val fandom = o.containsKey("mapImage")
+            !fandom && (o["markers"] is JsonObject || o.containsKey("groups") || o.containsKey("crs") || o.containsKey("backgrounds") || o.containsKey("mixins"))
+        }.getOrDefault(false)
+
+        fun mixins(json: String): List<String> = runCatching {
+            ((JSON.parseToJsonElement(json) as JsonObject)["mixins"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+        }.getOrDefault(emptyList())
+
+        /**
+         * Formato DataMaps (wiki.gg e altre): "crs" = [[y0, x0], [y1, x1]] (angolo in alto a sinistra e in basso a destra,
+         * anche invertiti), sfondo in "image" o "backgrounds", gruppi in "groups" e segnaposti in "markers",
+         * raggruppati per chiave "gruppo categoria…", con coordinate "y"/"x" (o "lat"/"lon").
+         */
+        fun parseDataMap(title: String, json: String, mixins: List<String> = emptyList()): InteractiveMap {
+            val parts = mixins.mapNotNull { runCatching { JSON.parseToJsonElement(it) as JsonObject }.getOrNull() } + (JSON.parseToJsonElement(json) as JsonObject)
+            fun last(k: String): JsonElement? = parts.asReversed().firstNotNullOfOrNull { it[k]?.takeIf { v -> v !is JsonNull } }
+            // sfondo
+            val bg = last("image").s().ifEmpty {
+                ((last("backgrounds") as? JsonArray)?.firstOrNull() as? JsonObject)?.get("image").s()
+            }
+            // sistema di coordinate (predefinito 0..100)
+            val crs = (last("crs") as? JsonArray)?.mapNotNull { p -> (p as? JsonArray)?.let { it.getOrNull(0).d() to it.getOrNull(1).d() } }
+            val y0 = crs?.getOrNull(0)?.first ?: 0.0; val x0 = crs?.getOrNull(0)?.second ?: 0.0
+            val y1 = crs?.getOrNull(1)?.first ?: 100.0; val x1 = crs?.getOrNull(1)?.second ?: 100.0
+            // gruppi (= categorie dei segnaposti)
+            val cats = LinkedHashMap<String, Category>()
+            for (p in parts) (p["groups"] as? JsonObject)?.forEach { (id, g) ->
+                val o = g as? JsonObject ?: return@forEach
+                cats[id] = Category(id, o["name"].s().ifEmpty { id }, o["fillColor"].s().ifEmpty { o["pinColor"].s() }.ifEmpty { o["borderColor"].s() }.ifEmpty { "#e3a008" })
+            }
+            val markers = ArrayList<Marker>()
+            for (p in parts) (p["markers"] as? JsonObject)?.forEach { (key, list) ->
+                val group = key.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+                (list as? JsonArray)?.forEachIndexed { i, el ->
+                    val m = el as? JsonObject ?: return@forEachIndexed
+                    val y = m["y"].d() ?: m["lat"].d() ?: (m["pos"] as? JsonArray)?.getOrNull(0).d() ?: return@forEachIndexed
+                    val x = m["x"].d() ?: m["lon"].d() ?: (m["pos"] as? JsonArray)?.getOrNull(1).d() ?: return@forEachIndexed
+                    if (group !in cats) cats[group] = Category(group, group, "#e3a008")
+                    val desc = when (val d = m["description"]) { is JsonArray -> d.joinToString("\n") { it.s() }; else -> d.s() }
+                    markers += Marker(
+                        id = m["id"].s().ifEmpty { "$group-$i" }, category = group, x = x, y = y,
+                        title = m["name"].s().ifEmpty { m["label"].s() }.ifEmpty { cats[group]?.name ?: "Segnaposto" },
+                        description = org.jsoup.Jsoup.parse(desc.replace(Regex("\\[\\[(?:[^|\\]]*\\|)?([^\\]]*)]]"), "$1")).text(),
+                        link = m["article"].s().ifEmpty { m["link"].s() }, image = m["image"].s(),
+                    )
+                }
+            }
+            if (bg.isEmpty()) throw NetError(-1, "mappa senza immagine di sfondo")
+            return InteractiveMap(title.substringAfterLast(':').substringAfterLast('/'), bg, "", listOf(x0, y0, x1, y1), cats.values.toList(), markers)
+        }
 
         fun parse(title: String, json: String): InteractiveMap {
             val o = JSON.parseToJsonElement(json) as JsonObject

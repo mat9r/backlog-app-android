@@ -121,3 +121,35 @@ class PersonalMapTest {
         assertEquals(d, JSON.decodeFromString(GuideData.serializer(), JSON.encodeToString(GuideData.serializer(), d)))
     }
 }
+
+class DataMapsTest {
+    @Test fun dataMap() {
+        val mixin = """{"groups":{"boss":{"name":"Boss","fillColor":"#ff0000","size":8},"chest":{"name":"Chests","pinColor":"#00ff00"}}}"""
+        val map = """{"mixins":["Map:Mixin/Groups"],"crs":[[0,0],[1000,2000]],"backgrounds":[{"image":"World.png"}],
+          "markers":{"boss":[{"y":250,"x":500,"name":"False Knight","description":["Primo boss","[[Crossroads|Crocevia]]"],"article":"False Knight"}],
+                     "chest category1":[{"lat":1000,"lon":2000,"id":"c1"}],"unknown":[{"y":0,"x":0}]}}"""
+        assertTrue(InteractiveMap.isDataMap(map)); assertEquals(listOf("Map:Mixin/Groups"), InteractiveMap.mixins(map))
+        val m = InteractiveMap.parseDataMap("Map:Hallownest", map, listOf(mixin))
+        assertEquals("World.png", m.imageName); assertEquals("Hallownest", m.title)
+        val fk = m.markers.first { it.title == "False Knight" }
+        assertEquals(0.25, m.fx(fk)); assertEquals(0.25, m.fy(fk)); assertEquals("Primo boss Crocevia", fk.description); assertEquals("False Knight", fk.link)
+        val c = m.markers.first { it.id == "c1" }
+        assertEquals("chest", c.category); assertEquals(1.0, m.fx(c)); assertEquals("Chests", c.title)
+        assertEquals(listOf("boss", "chest", "unknown"), m.categories.map { it.id }); assertEquals("#00ff00", m.categories[1].color)
+        // crs invertito (origine in basso): y=1000 è in alto
+        val inv = InteractiveMap.parseDataMap("Map:B", """{"image":"b.png","crs":[[100,0],[0,100]],"markers":{"g":[{"y":75,"x":10}]}}""")
+        assertEquals(0.25, inv.fy(inv.markers[0]))
+        assertTrue(!InteractiveMap.isDataMap("""{"mapImage":"x.png","markers":[]}"""))
+        assertTrue(MediaWiki.isServicePage("Map:Mixin/Groups")); assertTrue(!MediaWiki.isServicePage("Map:The Island"))
+    }
+
+    @Test fun finder() {
+        val s = WikiFinder.slugs("Hollow Knight: Silksong")
+        assertTrue("hollowknightsilksong" in s && "hollowknight" in s && "silksong" in s, s.toString())
+        assertTrue("zelda-tears-of-the-kingdom" in WikiFinder.slugs("The Legend of Zelda: Tears of the Kingdom"))
+        assertTrue(WikiFinder.candidates("Terraria").containsAll(listOf("https://terraria.wiki.gg/api.php", "https://terraria.fandom.com/api.php")))
+        assertTrue(WikiFinder.relevant("Hollow Knight Wiki", "Hollow Knight: Silksong"))
+        assertTrue(WikiFinder.relevant("Official Terraria Wiki", "Terraria"))
+        assertTrue(!WikiFinder.relevant("Mario Wiki", "Hollow Knight"))
+    }
+}

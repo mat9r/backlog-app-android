@@ -6,6 +6,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class GuideData(
     val wikiApi: String? = null,
+    /** tutte le wiki trovate per il gioco (Fandom, wiki.gg…): wikiApi è quella in uso nella scheda Wiki */
+    val wikiTrovate: List<String> = emptyList(),
     val wikiTitle: String? = null,
     val wikipediaIt: String? = null,
     val wikipediaEn: String? = null,

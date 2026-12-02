@@ -16,6 +16,7 @@ import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
 import it.backlog.core.WikiArticle
 import it.backlog.core.Wikipedia
+import it.backlog.core.WikiFinder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,11 +83,13 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
         val links = runCatching { GameLinks(net).find(g) }.getOrNull()
         val it0 = links?.wikipediaIt ?: runCatching { Wikipedia.search(net, "it", g.titolo) }.getOrNull()
         val en0 = links?.wikipediaEn ?: if (it0 == null) runCatching { Wikipedia.search(net, "en", g.titolo) }.getOrNull() else null
+        val found = runCatching { WikiFinder.find(net, g.titolo, listOfNotNull(links?.fandomApi, cur.wikiApi)) }.getOrDefault(emptyList()).map { it.api }
         update(g.id) { d ->
             d.copy(
+                wikiTrovate = (listOfNotNull(d.wikiApi) + d.wikiTrovate + found).distinct(),
                 wikidata = links?.wikidata ?: d.wikidata,
                 wikipediaIt = d.wikipediaIt ?: it0, wikipediaEn = d.wikipediaEn ?: en0,
-                wikiApi = d.wikiApi ?: links?.fandomApi, wikiTitle = d.wikiTitle ?: links?.fandomTitle,
+                wikiApi = d.wikiApi ?: links?.fandomApi ?: found.firstOrNull(), wikiTitle = d.wikiTitle ?: links?.fandomTitle,
                 sitoUfficiale = d.sitoUfficiale ?: links?.officialSite,
                 fontiCercate = true,
             )
@@ -99,7 +102,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
         val w = MediaWiki.discover(net, url) ?: return@withContext null
         val site = w.site()
         wikis[w.api] = w
-        update(id) { it.copy(wikiApi = w.api, wikiTitle = null) }
+        update(id) { it.copy(wikiApi = w.api, wikiTitle = null, wikiTrovate = (listOf(w.api) + it.wikiTrovate).distinct()) }
         site
     }
 
@@ -126,6 +129,26 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
     }
 
     suspend fun fileUrl(api: String, name: String): String? = withContext(Dispatchers.IO) { runCatching { wiki(api).fileUrl(name, 800) }.getOrNull() }
+
+    // ---------- ricerca delle mappe in tutte le wiki ----------
+    data class WikiMaps(val api: String, val name: String, val maps: List<String>, val images: List<MediaWiki.WikiImage>)
+
+    /** Cerca altre wiki del gioco (Fandom, wiki.gg) e, in tutte, mappe interattive e immagini di mappa. */
+    suspend fun searchMaps(g: Game): List<WikiMaps> = withContext(Dispatchers.IO) {
+        val d = data(g.id).value
+        val found = runCatching { WikiFinder.find(net, g.titolo, listOfNotNull(d.wikiApi) + d.wikiTrovate, max = 6) }.getOrDefault(emptyList())
+        val apis = (listOfNotNull(d.wikiApi) + d.wikiTrovate + found.map { it.api }).distinct()
+        update(g.id) { it.copy(wikiTrovate = apis, wikiApi = it.wikiApi ?: apis.firstOrNull()) }
+        apis.mapNotNull { api ->
+            val name = runCatching { wiki(api).site().name }.getOrNull() ?: return@mapNotNull null
+            val maps = runCatching { mapList(api) }.getOrDefault(emptyList())
+            val imgs = runCatching { wiki(api).mapImages(baseTitle(g.titolo).split(" ").firstOrNull { it.length >= 4 }.orEmpty()) }.getOrDefault(emptyList())
+                .ifEmpty { runCatching { wiki(api).mapImages() }.getOrDefault(emptyList()) }
+            WikiMaps(api, name, maps, imgs.take(30))
+        }
+    }
+
+    suspend fun siteName(api: String): String? = withContext(Dispatchers.IO) { runCatching { wiki(api).site().name }.getOrNull() }
 
     // ---------- mappe personali ----------
     suspend fun wikiMapImages(api: String): List<MediaWiki.WikiImage> = withContext(Dispatchers.IO) { wiki(api).mapImages() }

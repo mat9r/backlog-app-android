@@ -1,0 +1,56 @@
+package it.backlog.core
+
+/**
+ * Trova le wiki di un gioco su Fandom e su wiki.gg (dove si sono spostate molte comunità),
+ * provando gli indirizzi più probabili e tenendo solo le wiki che rispondono e il cui nome somiglia al gioco.
+ */
+object WikiFinder {
+
+    data class Found(val api: String, val name: String, val host: String)
+
+    /** Nomi brevi probabili della wiki: "Hollow Knight: Silksong" -> silksong, hollowknightsilksong, hollowknight… */
+    fun slugs(title: String): List<String> {
+        val full = baseTitle(title)
+        val head = baseTitle(title.split(Regex("[:–—]| - "))[0])
+        val tail = title.split(Regex("[:–—]| - "), limit = 2).getOrNull(1)?.let { baseTitle(it) }.orEmpty()
+        val noThe = full.removePrefix("the legend of ").removePrefix("the ")
+        val out = LinkedHashSet<String>()
+        for (b in listOf(full, noThe, head, head.removePrefix("the legend of ").removePrefix("the "), tail)) {
+            if (b.length < 3) continue
+            out += b.replace(" ", "")
+            out += b.replace(" ", "-")
+        }
+        return out.filter { it.length in 3..40 && it.all { c -> c.isLetterOrDigit() || c == '-' } }.take(8)
+    }
+
+    fun candidates(title: String, known: List<String> = emptyList()): List<String> {
+        val s = slugs(title)
+        return (known + s.map { "https://$it.wiki.gg/api.php" } + s.map { MediaWiki.fandom(it) }).distinct()
+    }
+
+    /** Il nome della wiki somiglia al gioco? (evita wiki omonime di altro) */
+    fun relevant(siteName: String, title: String): Boolean {
+        val site = " " + fold(siteName) + " "
+        val words = baseTitle(title).split(" ").filter { it.length >= 4 && it !in setOf("legend", "edition", "remastered", "deluxe") }
+        if (words.isEmpty()) return fold(siteName).replace(" ", "").contains(baseTitle(title).replace(" ", ""))
+        return words.any { site.contains(" $it") } || fold(siteName).replace(" ", "").contains(words.joinToString(""))
+    }
+
+    fun find(net: Net, title: String, known: List<String> = emptyList(), max: Int = 4): List<Found> {
+        val out = ArrayList<Found>()
+        val hosts = HashSet<String>()
+        for (api in candidates(title, known)) {
+            if (out.size >= max) break
+            val host = java.net.URI(api).host
+            if (host in hosts) continue
+            val site = runCatching { MediaWiki(net, api).site() }.getOrNull() ?: continue
+            // un indirizzo sbagliato su Fandom può finire su un'altra wiki: si confronta il server vero
+            val realHost = runCatching { java.net.URI(site.base).host }.getOrNull() ?: host
+            if (realHost in hosts) continue
+            if (api !in known && !relevant(site.name, title)) continue
+            hosts += host; hosts += realHost
+            out += Found(api, site.name, realHost)
+        }
+        return out
+    }
+}

@@ -1,6 +1,8 @@
 package it.backlog.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import it.backlog.app.BacklogApp
+import it.backlog.app.data.GuideRepo
 import it.backlog.core.CheckItem
 import it.backlog.core.Game
 import it.backlog.core.GuideData
@@ -229,6 +232,18 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
                     }
                     TextButton({ changing = true }) { Text("Cambia") }
                 }
+                val others = (listOf(api) + data.wikiTrovate).distinct()
+                if (others.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    others.forEach { a ->
+                        val host = runCatching { java.net.URI(a).host }.getOrDefault(a)
+                        val label = when {
+                            host.endsWith(".wiki.gg") -> host.removeSuffix(".wiki.gg") + " · wiki.gg"
+                            host.endsWith(".fandom.com") -> host.removeSuffix(".fandom.com") + " · Fandom"
+                            else -> host
+                        }
+                        androidx.compose.material3.FilterChip(a == api, { scope.launch { guide.update(g.id) { it.copy(wikiApi = a, wikiTitle = if (a == it.wikiApi) it.wikiTitle else null) } } }, label = { Text(label) })
+                    }
+                }
             }
             item {
                 OutlinedTextField(
@@ -279,14 +294,25 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
     val guide = (ctx.applicationContext as BacklogApp).guide
     val scope = rememberCoroutineScope()
     val api = data.wikiApi
-    var maps by remember(api) { mutableStateOf<List<String>?>(null) }
-    var failed by remember(api) { mutableStateOf(false) }
-    LaunchedEffect(api) {
-        if (api != null) {
-            val r = runCatching { guide.mapList(api) }
-            maps = r.getOrNull(); failed = r.isFailure
+    // mappe interattive di tutte le wiki trovate per il gioco: api -> (nome della wiki, mappe) ; null = in caricamento
+    val apis = (listOfNotNull(api) + data.wikiTrovate).distinct()
+    var byWiki by remember(apis) { mutableStateOf<Map<String, Pair<String, List<String>>>?>(null) }
+    var failed by remember(apis) { mutableStateOf(false) }
+    LaunchedEffect(apis) {
+        if (apis.isEmpty()) { byWiki = emptyMap(); return@LaunchedEffect }
+        val res = LinkedHashMap<String, Pair<String, List<String>>>()
+        var anyOk = false
+        for (a in apis) {
+            val name = guide.siteName(a) ?: continue
+            val r = runCatching { guide.mapList(a) }
+            if (r.isSuccess) anyOk = true
+            res[a] = name to r.getOrDefault(emptyList())
         }
+        byWiki = res; failed = !anyOk
     }
+    // ricerca delle mappe in tutte le wiki (anche nuove: Fandom, wiki.gg)
+    var searchingMaps by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<List<GuideRepo.WikiMaps>?>(null) }
     // creazione di una mappa personale
     var chooser by remember { mutableStateOf(false) }
     var wikiPicker by remember { mutableStateOf(false) }
@@ -328,16 +354,52 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
             PageRow(pm.nome, "${pm.segnaposti.size} segnaposti" + if (f > 0) " · $f trovati" else "") { onPersonalMap(pm.id) }
         }
         item { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }
-        // ---- mappe interattive della wiki
-        item { Text("Mappe interattive della wiki", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+        // ---- mappe interattive delle wiki (Fandom, wiki.gg…)
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Mappe interattive delle wiki", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                OutlinedButton({
+                    searchingMaps = true
+                    scope.launch { found = runCatching { guide.searchMaps(g) }.getOrDefault(emptyList()); searchingMaps = false }
+                }, enabled = !searchingMaps) { Text(if (searchingMaps) "Cerco…" else "Cerca mappe") }
+            }
+            Hint("\"Cerca mappe\" controlla le wiki del gioco su Fandom e wiki.gg: mappe con segnaposti pronti e immagini di mappa da usare come base.")
+        }
+        val bw = byWiki
         when {
-            api == null -> item { Hint("Vengono dalla wiki del gioco: sceglila nella scheda Wiki.") }
-            failed -> item { Hint("Non riesco a leggere le mappe della wiki: controlla la connessione.") }
-            maps == null -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Hint("Cerco le mappe…") } }
-            maps!!.isEmpty() -> item { Hint("Questa wiki non ha mappe interattive: puoi crearne una tua con \"+ Nuova mappa\", anche partendo da un'immagine della wiki.") }
-            else -> items(maps!!) { t ->
-                val n = data.trovati[t].orEmpty().size
-                PageRow(t.substringAfter(':'), if (n > 0) "$n segnaposti trovati" else "Mappa interattiva") { onMap(api!!, t) }
+            apis.isEmpty() && !searchingMaps -> item { Hint("Nessuna wiki trovata finora: prova \"Cerca mappe\" o scegli una wiki nella scheda Wiki.") }
+            bw == null -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Hint("Leggo le mappe delle wiki…") } }
+            failed -> item { Hint("Non riesco a leggere le wiki: controlla la connessione.") }
+            bw.values.all { it.second.isEmpty() } -> item { Hint("Le wiki trovate non hanno mappe interattive: crea una mappa tua con \"+ Nuova mappa\", anche da un'immagine della wiki.") }
+            else -> bw.forEach { (a, pair) ->
+                val (name, list) = pair
+                if (list.isEmpty()) return@forEach
+                item(key = "wh$a") { Text(name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp)) }
+                items(list, key = { "wm$a|$it" }) { t ->
+                    val n = data.trovati[t].orEmpty().size
+                    PageRow(t.substringAfterLast(':').substringAfterLast('/'), if (n > 0) "$n segnaposti trovati" else "Mappa interattiva") { onMap(a, t) }
+                }
+            }
+        }
+        // ---- immagini di mappa trovate con "Cerca mappe"
+        found?.let { res ->
+            val imgs = res.flatMap { w -> w.images.map { w.name to it } }
+            item(key = "imgs") {
+                Text("Immagini di mappa trovate", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                if (imgs.isEmpty()) Hint("Nessuna immagine di mappa trovata nelle wiki.")
+                else Hint("Tocca un'immagine per farne una mappa personale su cui mettere i tuoi segnaposti.")
+            }
+            items(imgs.chunked(3)) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { (wname, w) ->
+                        Column(Modifier.weight(1f).clickable { pendingWiki = w }) {
+                            AsyncImage(w.thumb, w.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp, max = 84.dp).clip(RoundedCornerShape(6.dp)))
+                            Text(w.title.substringBeforeLast('.'), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(wname, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
         item { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }

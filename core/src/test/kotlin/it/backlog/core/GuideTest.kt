@@ -153,3 +153,12 @@ class DataMapsTest {
         assertTrue(!WikiFinder.relevant("Mario Wiki", "Hollow Knight"))
     }
 }
+
+class MapSitesTest {
+    @Test fun slugs() {
+        val s = MapSites.slugs(listOf("Monster Hunter Stories 3: Twisted Reflection"))
+        assertEquals("monster-hunter-stories-3-twisted-reflection", s[0]); assertTrue("monster-hunter-stories-3" in s)
+        assertTrue("zelda-tears-of-the-kingdom" in MapSites.slugs(listOf("The Legend of Zelda: Tears of the Kingdom")))
+        assertEquals("https://wand.com/maps/elden-ring", MapSites.SITES[1].url("elden-ring"))
+    }
+}

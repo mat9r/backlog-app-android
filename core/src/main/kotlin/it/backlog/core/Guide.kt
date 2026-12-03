@@ -26,6 +26,10 @@ data class GuideData(
     val mapGenie: String? = null,
     /** link salvati a singole mappe di Map Genie (es. una regione), da aprire con un tocco */
     val mapGenieMappe: List<SavedLink> = emptyList(),
+    /** pagine del gioco trovate sui siti di mappe (Map Genie, Wand, IGN Maps) */
+    val mappeWeb: List<SavedLink> = emptyList(),
+    /** titolo inglese (da Wikidata): i siti di mappe usano quello */
+    val titoloEn: String? = null,
 )
 
 @Serializable

@@ -105,7 +105,7 @@ fun LibraryScreen(
                             onClick = { onGuide(g.id) },
                             label = { Text("📖 " + g.titolo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
-                        androidx.compose.material3.AssistChip(onClick = { openMG(g) }, label = { Text("🗺 Map Genie") })
+                        androidx.compose.material3.AssistChip(onClick = { openMG(g) }, label = { Text("🗺 Mappe") })
                     }
                 }
             }

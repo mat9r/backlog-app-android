@@ -56,15 +56,25 @@ fun rememberMapGenieOpener(): (Game) -> Unit {
     }
     return { g ->
         val d = guide.data(g.id).value
-        val links = buildList { d.mapGenie?.let { add(SavedLink("Pagina del gioco", it)) }; addAll(d.mapGenieMappe) }
+        val links = webMapLinks(d)
         when {
             links.size == 1 -> uri.openUri(links[0].url)
             links.size > 1 -> choose = links
             else -> scope.launch {
-                val found = guide.findMapGenie(g.titolo)
-                if (found != null) { guide.update(g.id) { it.copy(mapGenie = found) }; uri.openUri(found) }
-                else uri.openUri("https://www.google.com/search?q=" + NintendoEu.enc("site:mapgenie.io ${g.titolo}"))
+                val found = guide.findMapSites(g)
+                when {
+                    found.size == 1 -> uri.openUri(found[0].url)
+                    found.size > 1 -> choose = found
+                    else -> uri.openUri("https://www.google.com/search?q=" + NintendoEu.enc("${d.titoloEn ?: g.titolo} interactive map"))
+                }
             }
         }
     }
 }
+
+/** Tutti i link alle mappe sul web di un gioco: pagine trovate sui siti di mappe + link salvati dall'utente. */
+fun webMapLinks(d: it.backlog.core.GuideData): List<SavedLink> = buildList {
+    addAll(d.mappeWeb)
+    d.mapGenie?.let { u -> if (none { it.url == u }) add(SavedLink("Map Genie", u)) }
+    addAll(d.mapGenieMappe)
+}.distinctBy { it.url }

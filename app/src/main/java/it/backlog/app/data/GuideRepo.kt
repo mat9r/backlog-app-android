@@ -17,6 +17,8 @@ import it.backlog.core.SteamLibrary
 import it.backlog.core.WikiArticle
 import it.backlog.core.Wikipedia
 import it.backlog.core.WikiFinder
+import it.backlog.core.MapSites
+import it.backlog.core.SavedLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,6 +93,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
                 wikipediaIt = d.wikipediaIt ?: it0, wikipediaEn = d.wikipediaEn ?: en0,
                 wikiApi = d.wikiApi ?: links?.fandomApi ?: found.firstOrNull(), wikiTitle = d.wikiTitle ?: links?.fandomTitle,
                 sitoUfficiale = d.sitoUfficiale ?: links?.officialSite,
+                titoloEn = d.titoloEn ?: links?.labelEn,
                 fontiCercate = true,
             )
         }
@@ -139,6 +142,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
         val found = runCatching { WikiFinder.find(net, g.titolo, listOfNotNull(d.wikiApi) + d.wikiTrovate, max = 6) }.getOrDefault(emptyList())
         val apis = (listOfNotNull(d.wikiApi) + d.wikiTrovate + found.map { it.api }).distinct()
         update(g.id) { it.copy(wikiTrovate = apis, wikiApi = it.wikiApi ?: apis.firstOrNull()) }
+        findMapSites(g)
         apis.mapNotNull { api ->
             val name = runCatching { wiki(api).site().name }.getOrNull() ?: return@mapNotNull null
             val maps = runCatching { mapList(api) }.getOrDefault(emptyList())
@@ -184,20 +188,23 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
         return f
     }
 
-    // ---------- Map Genie (si apre il loro sito, non si copia niente) ----------
-    /** Prova gli indirizzi più probabili della pagina del gioco su Map Genie. -> l'indirizzo che esiste, o null */
-    suspend fun findMapGenie(title: String): String? = withContext(Dispatchers.IO) {
-        val base = baseTitle(title)
-        val slugs = listOf(base, base.removePrefix("the legend of "), base.removePrefix("the "), baseTitle(title.split(':')[0]))
-            .map { s -> s.trim().replace(' ', '-') }.filter { s -> s.length >= 3 }.distinct().take(5)
-        for (sl in slugs) {
-            val url = "https://mapgenie.io/$sl"
-            val ok = runCatching {
-                net.client.newCall(okhttp3.Request.Builder().url(url).head().header("User-Agent", BROWSER_UA).build()).execute().use { r -> r.code == 200 }
-            }.getOrDefault(false)
-            if (ok) return@withContext url
+    // ---------- siti di mappe (Map Genie, Wand, IGN): si apre il loro sito, non si copia niente ----------
+    /** Cerca la pagina del gioco sui siti di mappe e la salva nella guida. */
+    suspend fun findMapSites(g: Game): List<SavedLink> = withContext(Dispatchers.IO) {
+        val d = data(g.id).value
+        val found = runCatching { MapSites.find(net, listOfNotNull(d.titoloEn, g.titolo).distinct()) }.getOrDefault(emptyList())
+        update(g.id) { cur ->
+            cur.copy(
+                mappeWeb = (found + cur.mappeWeb).distinctBy { it.nome },
+                mapGenie = cur.mapGenie ?: found.firstOrNull { it.nome == "Map Genie" }?.url,
+            )
         }
-        null
+        found
+    }
+
+    /** Compatibilità: la sola pagina di Map Genie. */
+    suspend fun findMapGenie(title: String): String? = withContext(Dispatchers.IO) {
+        runCatching { MapSites.find(net, listOf(title)) }.getOrDefault(emptyList()).firstOrNull { it.nome == "Map Genie" }?.url
     }
 
     // ---------- obiettivi Steam ----------

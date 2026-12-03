@@ -87,7 +87,7 @@ fun EditScreen(vm: MainViewModel, gameId: String?, onGuide: (String) -> Unit = {
                 title = { Text(if (isNew) "Nuovo gioco" else "Scheda del gioco") },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } },
                 actions = {
-                    if (!isNew) TextButton({ g?.let { openMG(it) } }) { Text("Map Genie") }
+                    if (!isNew) TextButton({ g?.let { openMG(it) } }) { Text("Mappe") }
                     if (!isNew) TextButton({ onGuide(gameId!!) }) { Text("Guida") }
                     if (!isNew) IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Elimina") }
                     TextButton(

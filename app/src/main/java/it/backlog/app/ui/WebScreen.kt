@@ -10,7 +10,19 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,6 +70,13 @@ fun WebScreen(url: String, onClose: () -> Unit) {
     var progress by remember { mutableIntStateOf(0) }
     var canBack by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var desktop by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var slow by remember { mutableStateOf(false) }
+    var loads by remember { mutableIntStateOf(0) }
+    // se la pagina non finisce di caricare entro 25 secondi, si propone di aprirla nel browser del telefono
+    LaunchedEffect(loads) { slow = false; kotlinx.coroutines.delay(25_000); if (progress in 0..99) slow = true }
+    fun openOutside() { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(current))) } }
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else onClose() }
     DisposableEffect(Unit) { onDispose { CookieManager.getInstance().flush(); web?.destroy() } }
 
@@ -76,10 +95,11 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                     IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Altro") }
                     DropdownMenu(menu, { menu = false }) {
                         if (canBack) DropdownMenuItem(text = { Text("Pagina precedente") }, onClick = { menu = false; web?.goBack() })
-                        DropdownMenuItem(text = { Text("Apri nel browser") }, onClick = {
-                            menu = false
-                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(current))) }
+                        DropdownMenuItem(text = { Text(if (desktop) "Versione per telefono" else "Versione desktop") }, onClick = {
+                            menu = false; desktop = !desktop
+                            web?.let { w -> w.settings.userAgentString = ua(w, desktop); w.settings.useWideViewPort = true; w.reload() }
                         })
+                        DropdownMenuItem(text = { Text("Apri nel browser") }, onClick = { menu = false; openOutside() })
                         DropdownMenuItem(text = { Text("Condividi link") }, onClick = {
                             menu = false
                             ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, current), null))
@@ -102,6 +122,10 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         settings.mediaPlaybackRequiresUserGesture = false
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        // alcuni siti (controlli anti-bot, mappe) rifiutano i browser "interni": ci si presenta come Chrome
+                        settings.userAgentString = ua(this, false)
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
@@ -112,7 +136,18 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                                 runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 return true
                             }
-                            override fun onPageStarted(view: WebView, u: String?, favicon: Bitmap?) { current = u ?: current }
+                            override fun onPageStarted(view: WebView, u: String?, favicon: Bitmap?) { current = u ?: current; problem = null; loads++ }
+                            override fun onReceivedError(view: WebView, req: WebResourceRequest, err: android.webkit.WebResourceError) {
+                                if (req.isForMainFrame) problem = "La pagina non si carica (${err.description}). Controlla la connessione."
+                            }
+                            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                                // la pagina (spesso una mappa molto pesante) ha fatto chiudere il motore web: non si chiude l'app
+                                problem = "La pagina è troppo pesante per il browser interno e si è chiusa."
+                                if (web === view) web = null
+                                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                                view.destroy()
+                                return true
+                            }
                             override fun onPageFinished(view: WebView, u: String?) {
                                 canBack = view.canGoBack(); current = u ?: current
                                 CookieManager.getInstance().flush()
@@ -128,6 +163,31 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                 },
             )
             if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            val msg = problem ?: if (slow) "La pagina ci mette molto a caricare. Alcuni siti di mappe funzionano meglio nel browser del telefono o in versione desktop." else null
+            if (msg != null) Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(msg, fontSize = 14.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ openOutside() }) { Text("Apri nel browser") }
+                    if (web != null) OutlinedButton({ problem = null; slow = false; web?.reload() }) { Text("Ricarica") }
+                    if (web != null && !desktop) OutlinedButton({
+                        desktop = true; problem = null; slow = false
+                        web?.let { w -> w.settings.userAgentString = ua(w, true); w.reload() }
+                    }) { Text("Versione desktop") }
+                    TextButton({ problem = null; slow = false }) { Text("Chiudi") }
+                }
+            }
         }
     }
+}
+
+/** User agent come Chrome per Android (senza il segno "wv" dei browser interni); in versione desktop come Chrome per PC. */
+private fun ua(w: WebView, desktop: Boolean): String {
+    val def = android.webkit.WebSettings.getDefaultUserAgent(w.context)
+    val chrome = Regex("Chrome/[\\d.]+").find(def)?.value ?: "Chrome/131.0.0.0"
+    return if (desktop) "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) $chrome Safari/537.36"
+    else def.replace("; wv", "").replace(Regex("Version/[\\d.]+ "), "")
 }

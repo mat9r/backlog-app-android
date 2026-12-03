@@ -20,6 +20,7 @@ class GameLinks(private val net: Net) {
         val fandomApi: String?,
         val fandomTitle: String?,
         val officialSite: String?,
+        val labelEn: String? = null,
     )
 
     private fun wd(params: String): JsonObject =
@@ -87,6 +88,7 @@ class GameLinks(private val net: Net) {
                 fandomApi = wikiId?.let { MediaWiki.fandom(it) },
                 fandomTitle = article?.substringAfter(':')?.replace('_', ' ')?.takeIf { fandomFromArticle == null || fandomFromArticle == wikiId },
                 officialSite = claimStrings(e, "P856").firstOrNull(),
+                labelEn = ((e["labels"] as? JsonObject)?.get("en") as? JsonObject)?.get("value").s().ifEmpty { null },
             )
         }
     }

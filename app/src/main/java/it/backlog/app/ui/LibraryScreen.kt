@@ -69,7 +69,6 @@ fun LibraryScreen(
     var plat by rememberSaveable { mutableStateOf<String?>(null) }
     var ordine by rememberSaveable { mutableStateOf("recenti") }
     val list = games.orEmpty()
-    val openMG = rememberMapGenieOpener()
 
     val fq = fold(q)
     val filtered = list.asSequence()
@@ -95,21 +94,6 @@ fun LibraryScreen(
         modifier = Modifier.fillMaxSize(),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) { Hud(list) }
-        val playing = list.filter { it.stato == Stato.IN_CORSO.key }.sortedByDescending { it.inizio }
-        if (playing.isNotEmpty() && selected == null) item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("GUIDE DEI GIOCHI IN CORSO", fontSize = 10.sp, letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    playing.forEach { g ->
-                        androidx.compose.material3.AssistChip(
-                            onClick = { onGuide(g.id) },
-                            label = { Text("📖 " + g.titolo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                        androidx.compose.material3.AssistChip(onClick = { openMG(g) }, label = { Text("🗺 Mappe") })
-                    }
-                }
-            }
-        }
         if (enriching) item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Text("Cerco copertine e durate online…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

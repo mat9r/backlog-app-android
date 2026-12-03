@@ -31,6 +31,8 @@ import it.backlog.app.ui.UpdateBanner
 import it.backlog.app.ui.GuideScreen
 import it.backlog.app.ui.MapScreen
 import it.backlog.app.ui.WebScreen
+import it.backlog.app.ui.PlayingScreen
+import androidx.compose.material.icons.filled.Refresh
 import it.backlog.app.ui.MapSource
 import it.backlog.app.ui.WikiPageScreen
 import android.net.Uri
@@ -79,10 +81,10 @@ class MainActivity : ComponentActivity() {
 private data class Tab(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 private val TABS = listOf(
     Tab("libreria", "Libreria", Icons.Filled.Home),
+    Tab("ingioco", "In gioco", Icons.Filled.PlayArrow),
     Tab("uscite", "Uscite", Icons.Filled.DateRange),
     Tab("wishlist", "Wishlist", Icons.Filled.ShoppingCart),
     Tab("statistiche", "Statistiche", Icons.Filled.Star),
-    Tab("impostazioni", "Impostazioni", Icons.Filled.Settings),
 )
 
 @Composable
@@ -181,9 +183,12 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
         topBar = {
           Column {
             CenterAlignedTopAppBar(
-                title = { Text(if (current == "libreria") "Il mio Backlog" else TABS.first { it.route == current }.label, fontWeight = FontWeight.Bold) },
+                title = { Text(if (current == "libreria") "Il mio Backlog" else TABS.firstOrNull { it.route == current }?.label ?: "Impostazioni", fontWeight = FontWeight.Bold) },
                 actions = {
-                    if (current == "libreria" && selected == null) IconButton({ picking = true }) { Icon(Icons.Filled.PlayArrow, "Cosa gioco adesso?") }
+                    if (current == "libreria" && selected == null) IconButton({ picking = true }) { Icon(Icons.Filled.Refresh, "Cosa gioco adesso?") }
+                    if (current != "impostazioni" && selected == null) IconButton({
+                        tabs.navigate("impostazioni") { launchSingleTop = true }
+                    }) { Icon(Icons.Filled.Settings, "Impostazioni") }
                 },
             )
             UpdateBanner(update, { vm.downloadUpdate() }, { vm.installUpdate() })
@@ -223,6 +228,14 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
             onOpen = { g -> picking = false; open(g.id) },
         )
         NavHost(tabs, startDestination = "libreria") {
+            composable("ingioco") {
+                PlayingScreen(
+                    games, onGuide = { id -> root.navigate("guida/$id") }, onOpenGame = open,
+                    onPage = { id, a, t -> root.navigate("wiki/$id?api=${Uri.encode(a)}&t=${Uri.encode(t)}") },
+                    onPersonalMap = { id, m -> root.navigate("mappamia/$id?m=${Uri.encode(m)}") },
+                    contentPadding = pad,
+                )
+            }
             composable("libreria") { LibraryScreen(games, enriching, open, { id -> root.navigate("guida/$id") }, selected, { selected = it?.takeIf { s -> s.isNotEmpty() } }, { visible = it }, pad) }
             composable("uscite") { ReleasesScreen(uscite, games, updating, vm::updateNow, { u, w -> vm.addFromRelease(u, w) }, pad) }
             composable("wishlist") { WishlistScreen(games, uscite, usato, open, { vm.bought(it) }, pad) }

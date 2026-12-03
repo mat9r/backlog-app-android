@@ -430,6 +430,11 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
                             }) { Icon(Icons.Filled.Clear, "Togli") }
                         }
                     }
+                    val status by guide.mapSiteStatus.collectAsState()
+                    status[g.id]?.let { rs ->
+                        Text(rs.joinToString(" · ") { r -> "${r.site}: ${r.status}" }, fontSize = 12.sp,
+                            color = if (rs.any { it.status == "sito non raggiungibile" }) LocalPalette.current.danger else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton({ sitesBusy = true; scope.launch { guide.findMapSites(g); sitesBusy = false } }, enabled = !sitesBusy) {
                             Text(if (sitesBusy) "Cerco…" else "Cerca sui siti di mappe")

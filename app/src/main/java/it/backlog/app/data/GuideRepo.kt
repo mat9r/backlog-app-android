@@ -189,14 +189,20 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
     }
 
     // ---------- siti di mappe (Map Genie, Wand, IGN): si apre il loro sito, non si copia niente ----------
-    /** Cerca la pagina del gioco sui siti di mappe e la salva nella guida. */
+    /** Esito dell'ultima ricerca sui siti di mappe, per gioco (si mostra sotto la sezione). */
+    val mapSiteStatus = MutableStateFlow<Map<String, List<MapSites.Result>>>(emptyMap())
+
+    /** Cerca la pagina del gioco sui siti di mappe e la salva nella guida. -> i link trovati */
     suspend fun findMapSites(g: Game): List<SavedLink> = withContext(Dispatchers.IO) {
         val d = data(g.id).value
-        val found = runCatching { MapSites.find(net, listOfNotNull(d.titoloEn, g.titolo).distinct()) }.getOrDefault(emptyList())
+        val res = runCatching { MapSites.find(net, listOfNotNull(d.titoloEn, g.titolo).distinct()) }.getOrDefault(emptyList())
+        mapSiteStatus.value = mapSiteStatus.value + (g.id to res)
+        val found = res.mapNotNull { it.link }
         update(g.id) { cur ->
             cur.copy(
-                mappeWeb = (found + cur.mappeWeb).distinctBy { it.nome },
-                mapGenie = cur.mapGenie ?: found.firstOrNull { it.nome == "Map Genie" }?.url,
+                // i risultati nuovi sostituiscono quelli vecchi dello stesso sito; i siti non raggiunti restano com'erano
+                mappeWeb = (found + cur.mappeWeb.filter { old -> res.none { r -> r.site == old.nome && r.status != "sito non raggiungibile" } }).distinctBy { it.nome },
+                mapGenie = found.firstOrNull { it.nome == "Map Genie" }?.url ?: cur.mapGenie,
             )
         }
         found
@@ -204,7 +210,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
 
     /** Compatibilità: la sola pagina di Map Genie. */
     suspend fun findMapGenie(title: String): String? = withContext(Dispatchers.IO) {
-        runCatching { MapSites.find(net, listOf(title)) }.getOrDefault(emptyList()).firstOrNull { it.nome == "Map Genie" }?.url
+        runCatching { MapSites.find(net, listOf(title)) }.getOrDefault(emptyList()).firstOrNull { it.site == "Map Genie" }?.link?.url
     }
 
     // ---------- obiettivi Steam ----------

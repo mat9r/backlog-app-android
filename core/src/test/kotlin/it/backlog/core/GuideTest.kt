@@ -161,4 +161,21 @@ class MapSitesTest {
         assertTrue("zelda-tears-of-the-kingdom" in MapSites.slugs(listOf("The Legend of Zelda: Tears of the Kingdom")))
         assertEquals("https://wand.com/maps/elden-ring", MapSites.SITES[1].url("elden-ring"))
     }
+
+    @Test fun indexMatching() {
+        val mg = MapSites.SITES[0]
+        val html = """<a href="https://mapgenie.io/elden-ring">Elden Ring</a><a href="/zelda-tears-of-the-kingdom/maps/hyrule">TOTK</a>
+          <a href="/login">Login</a><a href="/hollow-knight">HK</a><script>{"url":"https:\/\/mapgenie.io\/monster-hunter-wilds"}</script>"""
+        val idx = MapSites.parseIndex(mg, html)
+        assertTrue(idx.containsAll(listOf("elden-ring", "zelda-tears-of-the-kingdom", "hollow-knight", "monster-hunter-wilds")), idx.toString())
+        assertTrue("login" !in idx)
+        assertEquals("zelda-tears-of-the-kingdom", MapSites.bestMatch(idx, listOf("The Legend of Zelda: Tears of the Kingdom")))
+        assertEquals("hollow-knight", MapSites.bestMatch(idx, listOf("Hollow Knight")))
+        assertEquals(null, MapSites.bestMatch(idx, listOf("Hollow Knight: Silksong")))
+        assertEquals("elden-ring", MapSites.bestMatch(idx, listOf("Elden Ring", "ELDEN RING Tarnished Edition")))
+        val wand = MapSites.parseIndex(MapSites.SITES[1], """<a href="/maps/monster-hunter-stories-3-twisted-reflection">x</a><a href="/es/maps/elden-ring">y</a>""")
+        assertEquals("monster-hunter-stories-3-twisted-reflection", MapSites.bestMatch(wand, listOf("Monster Hunter Stories 3: Twisted Reflection")))
+        assertEquals("monster-hunter-stories-3-twisted-reflection", MapSites.bestMatch(wand, listOf("Monster Hunter Stories 3 – Twisted Reflection – Nintendo Switch 2 Edition")))
+        assertEquals(null, MapSites.bestMatch(wand, listOf("Monster Hunter Wilds")))
+    }
 }

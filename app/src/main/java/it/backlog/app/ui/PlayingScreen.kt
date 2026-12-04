@@ -70,6 +70,7 @@ private fun PlayingCard(
 ) {
     val guide = (LocalContext.current.applicationContext as BacklogApp).guide
     val d by guide.data(g.id).collectAsState()
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     SectionCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -107,6 +108,7 @@ private fun PlayingCard(
                 Button({ onGuide(g.id) }) { Text("Guida") }
                 OutlinedButton(onWebMaps) { Text("Mappe") }
                 d.mappe.forEach { pm -> OutlinedButton({ onPersonalMap(g.id, pm.id) }) { Text(pm.nome, maxLines = 1) } }
+                d.wikiWeb.forEach { l -> OutlinedButton({ uri.openUri(l.url) }) { Text(l.nome, maxLines = 1) } }
             }
             val api = d.wikiApi
             val last = d.recenti.firstOrNull()

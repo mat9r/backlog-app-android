@@ -179,3 +179,22 @@ class MapSitesTest {
         assertEquals(null, MapSites.bestMatch(wand, listOf("Monster Hunter Wilds")))
     }
 }
+
+class WebWikiTest {
+    @Test fun discoveryAndLabels() {
+        val html = """<html><head><meta name="generator" content="MediaWiki 1.41.1"/>
+          <link rel="EditURI" type="application/rsd+xml" href="https://zeldawiki.wiki/w/api.php?action=rsd"/>
+          <script>RLCONF={"wgScriptPath":"/w"}</script></head></html>"""
+        val a = MediaWiki.apiFromHtml(html, "https://zeldawiki.wiki/wiki/Link")
+        assertEquals("https://zeldawiki.wiki/w/api.php", a[0])
+        assertEquals(listOf("https://bulbapedia.bulbagarden.net/w/api.php"), MediaWiki.apiFromHtml("""<link rel="EditURI" href="/w/api.php?action=rsd&amp;x=1">""", "bulbapedia.bulbagarden.net/wiki/Pikachu"))
+        assertTrue(MediaWiki.apiFromHtml("<html>Fextralife</html>", "https://eldenring.wiki.fextralife.com/").isEmpty())
+        assertEquals("Fextralife (eldenring)", WebWikis.label("https://eldenring.wiki.fextralife.com/Bosses"))
+        assertEquals("Game8", WebWikis.label("https://game8.co/games/Monster-Hunter-Stories-3"))
+        assertEquals("example.org", WebWikis.label("www.example.org/x"))
+        assertEquals(listOf("https://monsterhunterwiki.org/wiki/Main_Page"), WebWikis.seriesWikis("Monster Hunter Stories 3: Twisted Reflection"))
+        assertEquals("https://monsterbuddy.app/3/monsters", WebWikis.seriesWeb("Monster Hunter Stories 3: Twisted Reflection").single().url)
+        assertTrue(WebWikis.seriesWeb("Monster Hunter Wilds").isEmpty())
+        assertEquals(1, WebWikis.seriesWikis("Pokémon Leggende: Z-A").size)
+    }
+}

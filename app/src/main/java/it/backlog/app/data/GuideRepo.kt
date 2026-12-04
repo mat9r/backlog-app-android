@@ -18,6 +18,7 @@ import it.backlog.core.WikiArticle
 import it.backlog.core.Wikipedia
 import it.backlog.core.WikiFinder
 import it.backlog.core.MapSites
+import it.backlog.core.WebWikis
 import it.backlog.core.SavedLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,10 +86,14 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
         val links = runCatching { GameLinks(net).find(g) }.getOrNull()
         val it0 = links?.wikipediaIt ?: runCatching { Wikipedia.search(net, "it", g.titolo) }.getOrNull()
         val en0 = links?.wikipediaEn ?: if (it0 == null) runCatching { Wikipedia.search(net, "en", g.titolo) }.getOrNull() else null
-        val found = runCatching { WikiFinder.find(net, g.titolo, listOfNotNull(links?.fandomApi, cur.wikiApi)) }.getOrDefault(emptyList()).map { it.api }
+        val titles = listOfNotNull(links?.labelEn, g.titolo).distinct()
+        val found = runCatching { WikiFinder.find(net, g.titolo, listOfNotNull(links?.fandomApi, cur.wikiApi)) }.getOrDefault(emptyList()).map { it.api } +
+            seriesWikiApis(titles)
+        val web = webWikis(titles)
         update(g.id) { d ->
             d.copy(
                 wikiTrovate = (listOfNotNull(d.wikiApi) + d.wikiTrovate + found).distinct(),
+                wikiWeb = (d.wikiWeb + web).distinctBy { it.url },
                 wikidata = links?.wikidata ?: d.wikidata,
                 wikipediaIt = d.wikipediaIt ?: it0, wikipediaEn = d.wikipediaEn ?: en0,
                 wikiApi = d.wikiApi ?: links?.fandomApi ?: found.firstOrNull(), wikiTitle = d.wikiTitle ?: links?.fandomTitle,
@@ -101,13 +106,34 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
     }
 
     /** L'utente incolla l'indirizzo di una wiki (qualsiasi pagina): si cerca la sua API. */
-    suspend fun setWiki(id: String, url: String): MediaWiki.Site? = withContext(Dispatchers.IO) {
-        val w = MediaWiki.discover(net, url) ?: return@withContext null
-        val site = w.site()
-        wikis[w.api] = w
-        update(id) { it.copy(wikiApi = w.api, wikiTitle = null, wikiTrovate = (listOf(w.api) + it.wikiTrovate).distinct()) }
-        site
+    /** Esito di "Usa questa wiki": letta nell'app (MediaWiki) oppure salvata da aprire nel browser interno. */
+    sealed interface WikiAdded {
+        data class Native(val site: MediaWiki.Site) : WikiAdded
+        data class Web(val link: SavedLink) : WikiAdded
     }
+
+    suspend fun setWiki(id: String, url: String): WikiAdded = withContext(Dispatchers.IO) {
+        val w = MediaWiki.discover(net, url)
+        if (w != null) {
+            val site = w.site()
+            wikis[w.api] = w
+            update(id) { it.copy(wikiApi = w.api, wikiTitle = null, wikiTrovate = (listOf(w.api) + it.wikiTrovate).distinct()) }
+            return@withContext WikiAdded.Native(site)
+        }
+        // non è una wiki MediaWiki (Fextralife, Game8, Monster Buddy…) o non si lascia leggere: si apre nel browser interno
+        val u = WebWikis.normalize(url)
+        val link = SavedLink(WebWikis.label(u), u)
+        update(id) { it.copy(wikiWeb = (it.wikiWeb.filter { l -> l.url != u } + link)) }
+        WikiAdded.Web(link)
+    }
+
+    /** API delle grandi wiki di serie (Monster Hunter Wiki, Zelda Wiki, Bulbapedia…) che rispondono. */
+    private fun seriesWikiApis(titles: List<String>): List<String> =
+        titles.flatMap { WebWikis.seriesWikis(it) }.distinct().mapNotNull { u -> runCatching { MediaWiki.discover(net, u) }.getOrNull()?.api }
+
+    /** Wiki da aprire nel browser interno: siti-guida noti della serie e wiki di Fextralife. */
+    private fun webWikis(titles: List<String>): List<SavedLink> =
+        (titles.flatMap { WebWikis.seriesWeb(it) } + listOfNotNull(runCatching { WebWikis.findFextralife(net, titles) }.getOrNull())).distinctBy { it.url }
 
     // ---------- contenuti (in memoria + cache http) ----------
     private val wikis = ConcurrentHashMap<String, MediaWiki>()
@@ -140,8 +166,10 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
     suspend fun searchMaps(g: Game): List<WikiMaps> = withContext(Dispatchers.IO) {
         val d = data(g.id).value
         val found = runCatching { WikiFinder.find(net, g.titolo, listOfNotNull(d.wikiApi) + d.wikiTrovate, max = 6) }.getOrDefault(emptyList())
-        val apis = (listOfNotNull(d.wikiApi) + d.wikiTrovate + found.map { it.api }).distinct()
-        update(g.id) { it.copy(wikiTrovate = apis, wikiApi = it.wikiApi ?: apis.firstOrNull()) }
+        val titles = listOfNotNull(d.titoloEn, g.titolo).distinct()
+        val apis = (listOfNotNull(d.wikiApi) + d.wikiTrovate + found.map { it.api } + seriesWikiApis(titles)).distinct()
+        val web = webWikis(titles)
+        update(g.id) { it.copy(wikiTrovate = apis, wikiApi = it.wikiApi ?: apis.firstOrNull(), wikiWeb = (it.wikiWeb + web).distinctBy { l -> l.url }) }
         findMapSites(g)
         apis.mapNotNull { api ->
             val name = runCatching { wiki(api).site().name }.getOrNull() ?: return@mapNotNull null

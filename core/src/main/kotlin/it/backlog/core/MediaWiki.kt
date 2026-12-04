@@ -173,11 +173,33 @@ class MediaWiki(private val net: Net, val api: String) {
 
         /** Trova l'api.php funzionante tra i candidati. */
         fun discover(net: Net, url: String): MediaWiki? {
+            val tried = HashSet<String>()
             for (a in apiCandidates(url)) {
+                tried += a
+                val w = MediaWiki(net, a)
+                if (runCatching { w.site() }.isSuccess) return w
+            }
+            // ogni pagina MediaWiki dice dove sta la sua API (link "EditURI" o configurazione wgScriptPath)
+            val page = runCatching { net.get(url.trim().let { if (it.startsWith("http")) it else "https://$it" }) }.getOrNull() ?: return null
+            for (a in apiFromHtml(page, url)) {
+                if (!tried.add(a)) continue
                 val w = MediaWiki(net, a)
                 if (runCatching { w.site() }.isSuccess) return w
             }
             return null
+        }
+
+        /** Indirizzi dell'API scritti nell'HTML di una pagina MediaWiki. */
+        fun apiFromHtml(html: String, pageUrl: String): List<String> {
+            val origin = runCatching { java.net.URI(pageUrl.trim().let { if (it.startsWith("http")) it else "https://$it" }).let { "${it.scheme}://${it.host}" } }.getOrDefault("")
+            val out = ArrayList<String>()
+            Regex("<link[^>]+rel=\"EditURI\"[^>]*href=\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.let { h ->
+                val clean = h.replace("&amp;", "&").substringBefore('?')
+                out += when { clean.startsWith("//") -> "https:$clean"; clean.startsWith("/") -> origin + clean; else -> clean }
+            }
+            Regex("\"wgScriptPath\":\"([^\"]*)\"").find(html)?.groupValues?.get(1)?.let { sp -> out += origin + sp.replace("\\/", "/") + "/api.php" }
+            if (html.contains("content=\"MediaWiki", ignoreCase = true)) { out += "$origin/w/api.php"; out += "$origin/api.php" }
+            return out.filter { it.startsWith("http") }.distinct()
         }
     }
 }

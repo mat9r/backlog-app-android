@@ -30,6 +30,8 @@ data class GuideData(
     val mappeWeb: List<SavedLink> = emptyList(),
     /** titolo inglese (da Wikidata): i siti di mappe usano quello */
     val titoloEn: String? = null,
+    /** wiki che si aprono nel browser interno (Fextralife, Game8, IGN, wiki con blocchi…) */
+    val wikiWeb: List<SavedLink> = emptyList(),
 )
 
 @Serializable

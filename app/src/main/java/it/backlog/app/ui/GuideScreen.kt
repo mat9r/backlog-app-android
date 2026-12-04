@@ -191,6 +191,7 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
     var url by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
+    var webMsg by remember { mutableStateOf<String?>(null) }
     var q by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<MediaWiki.SearchHit>?>(null) }
     LaunchedEffect(api) { site = api?.let { a -> runCatching { withContext(Dispatchers.IO) { guide.wiki(a).site() } }.getOrNull() } }
@@ -200,20 +201,42 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
         hits = runCatching { withContext(Dispatchers.IO) { guide.wiki(api).search(q.trim()) } }.getOrDefault(emptyList())
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        webMsg?.let { m -> item { Text(m, fontSize = 13.sp, color = LocalPalette.current.done.fg) } }
+        if (data.wikiWeb.isNotEmpty()) item {
+            SectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Altre wiki e guide", fontWeight = FontWeight.Bold)
+                    Hint("Siti che non si possono leggere nell'app: si aprono nel browser interno.")
+                    data.wikiWeb.forEach { l ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { uri.openUri(l.url) }.padding(vertical = 4.dp)) {
+                                Text(l.nome, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                                Text(l.url.removePrefix("https://").removePrefix("www."), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton({ scope.launch { guide.update(g.id) { d -> d.copy(wikiWeb = d.wikiWeb.filter { it.url != l.url }) } } }) { Icon(Icons.Filled.Clear, "Togli") }
+                        }
+                    }
+                    if (api != null) TextButton({ changing = true }) { Text("+ Aggiungi un'altra wiki") }
+                }
+            }
+        }
         if (api == null || changing) item {
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Scegli la wiki del gioco", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    if (api == null) Hint(if (searching) "Cerco la wiki del gioco…" else "Non ho trovato da solo la wiki di questo gioco. Incolla l'indirizzo di una wiki Fandom o di un'altra wiki (anche una pagina qualsiasi).")
+                    if (api == null) Hint(if (searching) "Cerco la wiki del gioco…" else "Non ho trovato da solo una wiki da leggere nell'app. Incolla l'indirizzo di una wiki o di un sito-guida (anche una pagina qualsiasi): se non si può leggere qui, si aprirà nel browser interno.")
                     OutlinedTextField(url, { url = it }, placeholder = { Text("es. hollowknight.fandom.com") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button({
                             busy = true; msg = null
                             scope.launch {
-                                val s = runCatching { guide.setWiki(g.id, url) }.getOrNull()
+                                val r = runCatching { guide.setWiki(g.id, url) }.getOrNull()
                                 busy = false
-                                if (s == null) msg = "Non riesco a leggere questa wiki: controlla l'indirizzo (deve essere una wiki MediaWiki, come quelle di Fandom)."
-                                else { changing = false; url = "" }
+                                when (r) {
+                                    null -> msg = "Indirizzo non valido: controllalo."
+                                    is GuideRepo.WikiAdded.Native -> { changing = false; url = ""; msg = null }
+                                    is GuideRepo.WikiAdded.Web -> { changing = false; url = ""; webMsg = "\"${r.link.nome}\" non si può leggere nell'app: l'ho aggiunta alle Altre wiki, si apre nel browser interno." }
+                                }
                             }
                         }, enabled = url.isNotBlank() && !busy) { Text(if (busy) "Controllo…" else "Usa questa wiki") }
                         OutlinedButton({ uri.openUri("https://community.fandom.com/wiki/Special:SearchCommunity?query=" + NintendoEu.enc(g.titolo)) }) { Text("Cerca su Fandom") }

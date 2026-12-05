@@ -198,3 +198,17 @@ class WebWikiTest {
         assertEquals(1, WebWikis.seriesWikis("Pokémon Leggende: Z-A").size)
     }
 }
+
+class OfflineTest {
+    @Test fun pageRoundTrip() {
+        val blocks = WikiHtml.parse("""<div class="mw-parser-output"><aside class="portable-infobox"><h2 class="pi-title">X</h2><figure class="pi-image"><img src="https://a/i.png" width="200"></figure></aside>
+            <p><b>X</b> è <a href="/wiki/Y">Y</a></p><figure><img src="https://a/f.png" width="300"><figcaption>F</figcaption></figure>
+            <table class="wikitable"><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table></div>""")
+        val p = MediaWiki.Page("X", blocks, "https://w/wiki/X", listOf("S"))
+        val back = JSON.decodeFromString(MediaWiki.Page.serializer(), JSON.encodeToString(MediaWiki.Page.serializer(), p))
+        assertEquals(p, back)
+        assertEquals(listOf("https://a/i.png", "https://a/f.png"), blocks.imageUrls())
+        val local = blocks.replaceImages(mapOf("https://a/f.png" to "file:///f.png"))
+        assertEquals(listOf("https://a/i.png", "file:///f.png"), local.imageUrls())
+    }
+}

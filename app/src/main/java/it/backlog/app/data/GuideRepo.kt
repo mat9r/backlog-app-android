@@ -35,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Guide dei giochi: fonti (Wikipedia, wiki Fandom o altra wiki MediaWiki), pagine, mappe interattive, checklist e obiettivi.
  * Le risposte delle wiki restano in una cache sul telefono (fino a 150 MB): le pagine già aperte si leggono anche offline.
  */
-class GuideRepo(private val ctx: Context, private val repo: Repo) {
+class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: OfflineStore) {
 
     val net = Net(
         Net.defaultClient().newBuilder()
@@ -140,8 +140,28 @@ class GuideRepo(private val ctx: Context, private val repo: Repo) {
     fun wiki(api: String): MediaWiki = wikis.getOrPut(api) { MediaWiki(net, api) }
 
     private val pages = LruCache<String, MediaWiki.Page>(40)
+    /** true se l'ultima pagina è stata aperta dalla copia offline (senza connessione). */
+    @Volatile var lastFromOffline = false
+
     suspend fun page(api: String, title: String): MediaWiki.Page = withContext(Dispatchers.IO) {
-        pages.get("$api|$title") ?: wiki(api).page(title).also { pages.put("$api|$title", it); pages.put("$api|${it.title}", it) }
+        pages.get("$api|$title")?.let { lastFromOffline = false; return@withContext it }
+        try {
+            val p = wiki(api).page(title)
+            pages.put("$api|$title", p); pages.put("$api|${p.title}", p)
+            lastFromOffline = false
+            // le pagine già salvate offline si tengono aggiornate quando c'è rete
+            if (offline.has(api, title)) runCatching { offline.save(api, p, title, true, net.client) }
+            p
+        } catch (e: Exception) {
+            val off = offline.load(api, title) ?: throw e
+            lastFromOffline = true
+            off
+        }
+    }
+
+    /** Salva (o toglie) una pagina per la lettura offline, con le immagini. */
+    suspend fun setOffline(api: String, page: MediaWiki.Page, on: Boolean) = withContext(Dispatchers.IO) {
+        if (on) offline.save(api, page, null, true, net.client) else offline.delete(api, page.title)
     }
 
     private val maps = LruCache<String, InteractiveMap>(8)

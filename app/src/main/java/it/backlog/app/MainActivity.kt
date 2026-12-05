@@ -233,6 +233,7 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
                     games, onGuide = { id -> root.navigate("guida/$id") }, onOpenGame = open,
                     onPage = { id, a, t -> root.navigate("wiki/$id?api=${Uri.encode(a)}&t=${Uri.encode(t)}") },
                     onPersonalMap = { id, m -> root.navigate("mappamia/$id?m=${Uri.encode(m)}") },
+                    onOpenFile = { f -> root.navigate("web?u=" + Uri.encode(f)) },
                     contentPadding = pad,
                 )
             }

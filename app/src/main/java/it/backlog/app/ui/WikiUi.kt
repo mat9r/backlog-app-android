@@ -150,15 +150,21 @@ fun WikiPageScreen(gameId: String, api: String, title: String, onBack: () -> Uni
     var err by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var siteName by remember { mutableStateOf("") }
+    var offlineNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(api, title, retry) {
         err = null
         try {
             val p = guide.page(api, title)
             page = p
+            offlineNote = when {
+                guide.lastFromOffline -> "Sei senza connessione: stai leggendo la copia salvata sul telefono"
+                guide.offline.has(api, p.title) -> "Disponibile offline"
+                else -> null
+            }
             siteName = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { guide.wiki(api).site().name } }.getOrDefault("")
             guide.update(gameId) { d -> d.copy(recenti = (listOf(p.title) + d.recenti.filter { it != p.title }).take(15)) }
         } catch (e: Exception) {
-            err = "Pagina non disponibile: controlla la connessione (le pagine già aperte si leggono anche offline)."
+            err = "Pagina non disponibile senza connessione. Per leggerla offline salvala con ★ quando sei connesso, oppure scarica tutta la wiki (scheda Wiki)."
         }
     }
     val saved = page?.title?.let { it in data.salvate } == true
@@ -169,7 +175,13 @@ fun WikiPageScreen(gameId: String, api: String, title: String, onBack: () -> Uni
             actions = {
                 page?.let { p ->
                     IconButton({
-                        scope.launch { guide.update(gameId) { d -> d.copy(salvate = if (p.title in d.salvate) d.salvate - p.title else listOf(p.title) + d.salvate) } }
+                        val on = p.title !in data.salvate
+                        scope.launch {
+                            guide.update(gameId) { d -> d.copy(salvate = if (!on) d.salvate - p.title else listOf(p.title) + d.salvate) }
+                            // la ★ salva anche la pagina sul telefono (con le immagini) per leggerla senza connessione
+                            runCatching { guide.setOffline(api, p, on) }
+                            offlineNote = if (on) "Salvata: si apre anche senza connessione" else null
+                        }
                     }) { Icon(Icons.Filled.Star, if (saved) "Togli dalle salvate" else "Salva pagina", tint = if (saved) LocalPalette.current.star else MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             },
@@ -187,6 +199,7 @@ fun WikiPageScreen(gameId: String, api: String, title: String, onBack: () -> Uni
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                offlineNote?.let { n -> item { Text("⬇ $n", fontSize = 12.sp, color = LocalPalette.current.done.fg) } }
                 items(p.blocks) { b -> BlockView(b) { t -> onPage(t) } }
                 item {
                     Spacer(Modifier.padding(8.dp))

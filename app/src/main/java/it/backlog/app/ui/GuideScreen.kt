@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import it.backlog.app.BacklogApp
+import it.backlog.app.work.WikiDownloadWorker
 import it.backlog.app.data.GuideRepo
 import it.backlog.core.CheckItem
 import it.backlog.core.Game
@@ -198,7 +199,10 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
     LaunchedEffect(api, q) {
         if (api == null || q.trim().length < 2) { hits = null; return@LaunchedEffect }
         delay(400)
-        hits = runCatching { withContext(Dispatchers.IO) { guide.wiki(api).search(q.trim()) } }.getOrDefault(emptyList())
+        // senza connessione si cerca nei titoli delle pagine salvate sul telefono
+        hits = runCatching { withContext(Dispatchers.IO) { guide.wiki(api).search(q.trim()) } }.getOrElse {
+            guide.offline.search(api, q.trim()).map { t -> MediaWiki.SearchHit(t, "salvata offline") }
+        }
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         webMsg?.let { m -> item { Text(m, fontSize = 13.sp, color = LocalPalette.current.done.fg) } }
@@ -276,6 +280,7 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            item { OfflineCard(g, api, site?.name) }
             val h = hits
             if (h != null) {
                 if (h.isEmpty()) item { Hint("Nessun risultato.") }
@@ -670,4 +675,82 @@ private fun LinksTab(g: Game, data: GuideData) {
         items(links) { (name, url) -> PageRow(name, url.removePrefix("https://").take(60)) { uri.openUri(url) } }
         item { Hint("I siti si aprono dentro l'app.") }
     }
+}
+
+/** Copia offline della wiki: download completo o delle sole pagine sul gioco, con avanzamento. */
+@Composable
+private fun OfflineCard(g: Game, api: String, siteName: String?) {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as BacklogApp
+    val store = app.offline
+    val downloads by store.downloads.collectAsState()
+    val dl = downloads[api]
+    val scope = rememberCoroutineScope()
+    var total by remember(api) { mutableStateOf<Int?>(null) }
+    var saved by remember(api) { mutableIntStateOf(store.count(api)) }
+    var size by remember(api) { mutableStateOf(0.0) }
+    var withImg by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(api, dl?.done) {
+        saved = store.count(api)
+        size = withContext(Dispatchers.IO) { store.sizeMb(api) }
+        if (total == null) total = withContext(Dispatchers.IO) { runCatching { app.guide.wiki(api).articleCount() }.getOrNull() }
+    }
+    SectionCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Leggi offline", fontWeight = FontWeight.Bold)
+                    Hint(if (saved > 0) "$saved pagine salvate sul telefono · ${"%.0f".format(size)} MB" else "Nessuna pagina salvata: puoi salvarne una con ★ o scaricare la wiki.")
+                }
+                TextButton({ open = !open }) { Text(if (open) "Chiudi" else "Scarica…") }
+            }
+            if (dl != null && dl.running) {
+                LinearProgressIndicator(progress = { if (dl.total > 0) dl.done / dl.total.toFloat() else 0f }, modifier = Modifier.fillMaxWidth())
+                Hint(if (dl.total > 0) "Scarico: ${dl.done} di ${dl.total} pagine (anche ad app chiusa, solo con Wi-Fi)" else "Preparo l'elenco delle pagine…")
+                OutlinedButton({ WikiDownloadWorker.stop(ctx, api); store.setDownload(api, dl.copy(running = false)) }) { Text("Ferma") }
+            } else if (dl != null) {
+                Hint(when {
+                    dl.finished -> "Download completato: ${dl.done} pagine."
+                    dl.error != null -> "${dl.error} (${dl.done} di ${dl.total})."
+                    else -> "In pausa: ${dl.done} di ${dl.total} pagine. Riprende da dove era rimasto."
+                })
+            }
+            if (open) {
+                val n = total
+                Hint(
+                    (if (n != null && n > 0) "La wiki ${siteName ?: ""} ha circa $n pagine. " else "") +
+                        "Il download va avanti anche ad app chiusa, solo con Wi-Fi, una pagina alla volta per non sovraccaricare il sito" +
+                        (if (n != null && n > 0) " (circa ${maxOf(1, n * (if (withImg) 13 else 8) / 10 / 60)} minuti)." else "."),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Switch(withImg, { withImg = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("Anche le immagini" + if (n != null && n > 0) " (circa ${n / 4} MB in più)" else " (occupa molto più spazio)", fontSize = 13.sp)
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ WikiDownloadWorker.start(ctx, api, "gioco", app.guide.data(g.id).value.titoloEn ?: g.titolo, withImg); open = false }) {
+                        Text("Solo le pagine su questo gioco")
+                    }
+                    OutlinedButton({ WikiDownloadWorker.start(ctx, api, "tutta", "", withImg); open = false }) { Text("Tutta la wiki") }
+                }
+                Hint("\"Solo le pagine su questo gioco\" è utile per le wiki di una serie (es. Monster Hunter Wiki): scarica le pagine che parlano del gioco.")
+                if (saved > 0) TextButton({ confirmDelete = true }) { Text("Elimina la copia offline", color = LocalPalette.current.danger) }
+            }
+        }
+    }
+    if (confirmDelete) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Eliminare la copia offline?") },
+        text = { Text("Si cancellano dal telefono le $saved pagine salvate di questa wiki (anche quelle con ★).") },
+        confirmButton = {
+            TextButton({
+                confirmDelete = false
+                WikiDownloadWorker.stop(ctx, api)
+                scope.launch { withContext(Dispatchers.IO) { store.deleteWiki(api) }; saved = 0; size = 0.0 }
+            }) { Text("Elimina") }
+        },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text("Annulla") } },
+    )
 }

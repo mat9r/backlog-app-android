@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,8 +43,11 @@ import it.backlog.core.Stato
 @Composable
 fun PlayingScreen(
     games: List<Game>?, onGuide: (String) -> Unit, onOpenGame: (String) -> Unit,
-    onPage: (String, String, String) -> Unit, onPersonalMap: (String, String) -> Unit, contentPadding: PaddingValues,
+    onPage: (String, String, String) -> Unit, onPersonalMap: (String, String) -> Unit, onOpenFile: (String) -> Unit,
+    contentPadding: PaddingValues,
 ) {
+    val store = (LocalContext.current.applicationContext as BacklogApp).offline
+    val webPages by store.webPages.collectAsState()
     val playing = games.orEmpty().filter { it.stato == Stato.IN_CORSO.key }.sortedByDescending { it.inizio }
     val openMaps = rememberMapGenieOpener()
     LazyColumn(
@@ -60,6 +64,26 @@ fun PlayingScreen(
             }
         }
         items(playing, key = { it.id }) { g -> PlayingCard(g, onGuide, onOpenGame, onPage, onPersonalMap) { openMaps(g) } }
+        if (webPages.isNotEmpty()) item {
+            SectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Pagine web salvate offline", fontWeight = FontWeight.Bold)
+                    Text("Salvate dal browser interno (menu ⋮ → Salva per leggere offline). Le pagine molto interattive offline possono funzionare solo in parte.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    webPages.forEach { w ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { onOpenFile("file://" + w.file) }.padding(vertical = 4.dp)) {
+                                Text(w.title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(w.url.removePrefix("https://").removePrefix("www."), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            androidx.compose.material3.IconButton({ store.removeWeb(w.url) }) {
+                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Clear, "Elimina")
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

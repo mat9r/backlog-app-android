@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +77,9 @@ fun WebScreen(url: String, onClose: () -> Unit) {
     var loads by remember { mutableIntStateOf(0) }
     // se la pagina non finisce di caricare entro 25 secondi, si propone di aprirla nel browser del telefono
     LaunchedEffect(loads) { slow = false; kotlinx.coroutines.delay(25_000); if (progress in 0..99) slow = true }
+    val store = (ctx.applicationContext as it.backlog.app.BacklogApp).offline
+    val isArchive = url.startsWith("file://")
+    var savedMsg by remember { mutableStateOf<String?>(null) }
     fun openOutside() { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(current))) } }
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else onClose() }
     DisposableEffect(Unit) { onDispose { CookieManager.getInstance().flush(); web?.destroy() } }
@@ -99,7 +103,17 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                             menu = false; desktop = !desktop
                             web?.let { w -> w.settings.userAgentString = ua(w, desktop); w.settings.useWideViewPort = true; w.reload() }
                         })
-                        DropdownMenuItem(text = { Text("Apri nel browser") }, onClick = { menu = false; openOutside() })
+                        if (!isArchive) DropdownMenuItem(text = { Text("Salva per leggere offline") }, onClick = {
+                            menu = false
+                            val w = web ?: return@DropdownMenuItem
+                            val f = store.webArchiveFile(current)
+                            val pageUrl = current; val pageTitle = title
+                            w.saveWebArchive(f.absolutePath, false) { path ->
+                                if (path != null) { store.addWeb(pageTitle, pageUrl, f); savedMsg = "Pagina salvata: la trovi nella scheda In gioco, anche senza connessione." }
+                                else savedMsg = "Non sono riuscito a salvare questa pagina."
+                            }
+                        })
+                        if (!isArchive) DropdownMenuItem(text = { Text("Apri nel browser") }, onClick = { menu = false; openOutside() })
                         DropdownMenuItem(text = { Text("Condividi link") }, onClick = {
                             menu = false
                             ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, current), null))
@@ -122,6 +136,8 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         settings.mediaPlaybackRequiresUserGesture = false
+                        // le copie offline (.mht) sono file dell'app: solo per quelle si permette l'accesso ai file
+                        settings.allowFileAccess = isArchive
                         settings.javaScriptCanOpenWindowsAutomatically = true
                         settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         // alcuni siti (controlli anti-bot, mappe) rifiutano i browser "interni": ci si presenta come Chrome
@@ -163,6 +179,11 @@ fun WebScreen(url: String, onClose: () -> Unit) {
                 },
             )
             if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            savedMsg?.let { m ->
+                Text(m, fontSize = 13.sp, color = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xE617804C)).padding(horizontal = 12.dp, vertical = 8.dp))
+                LaunchedEffect(m) { kotlinx.coroutines.delay(4000); savedMsg = null }
+            }
+            val offlineCopy = if (problem != null && !isArchive) store.webFor(current) ?: store.webFor(url) else null
             val msg = problem ?: if (slow) "La pagina ci mette molto a caricare. Alcuni siti di mappe funzionano meglio nel browser del telefono o in versione desktop." else null
             if (msg != null) Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(12.dp))
@@ -171,6 +192,7 @@ fun WebScreen(url: String, onClose: () -> Unit) {
             ) {
                 Text(msg, fontSize = 14.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    offlineCopy?.let { c -> Button({ problem = null; web?.settings?.allowFileAccess = true; web?.loadUrl("file://" + c.file) }) { Text("Apri la copia offline") } }
                     Button({ openOutside() }) { Text("Apri nel browser") }
                     if (web != null) OutlinedButton({ problem = null; slow = false; web?.reload() }) { Text("Ricarica") }
                     if (web != null && !desktop) OutlinedButton({

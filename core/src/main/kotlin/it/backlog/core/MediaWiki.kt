@@ -18,6 +18,7 @@ import java.net.URI
 class MediaWiki(private val net: Net, val api: String) {
 
     data class SearchHit(val title: String, val snippet: String)
+    @Serializable
     data class Page(val title: String, val blocks: List<Block>, val url: String, val sections: List<String>)
     data class Site(val name: String, val mainPage: String, val base: String, val lang: String, val articlePath: String)
 
@@ -66,6 +67,29 @@ class MediaWiki(private val net: Net, val api: String) {
         val html = p["text"].let { if (it is JsonObject) it.s("*") else (it as? JsonPrimitive)?.content.orEmpty() }
         val secs = (p["sections"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.s("line")?.let { l -> org.jsoup.Jsoup.parse(l).text() } }
         return Page(t, WikiHtml.parse(html, site().base), pageUrl(t), secs)
+    }
+
+    /** Numero di pagine di contenuto della wiki (per stimare il download completo). */
+    fun articleCount(): Int {
+        val o = call("action=query&meta=siteinfo&siprop=statistics")
+        val st = (o["query"] as? JsonObject)?.get("statistics") as? JsonObject
+        return (st?.get("articles") as? JsonPrimitive)?.intOrNull ?: 0
+    }
+
+    /** Un blocco di titoli di tutte le pagine (senza i redirect). -> (titoli, segnalibro per il blocco successivo o null) */
+    fun allPages(cont: String?): Pair<List<String>, String?> {
+        val o = call("action=query&list=allpages&apnamespace=0&apfilterredir=nonredirects&aplimit=500" + (cont?.let { "&apcontinue=" + NintendoEu.enc(it) } ?: ""))
+        val titles = ((o["query"] as? JsonObject)?.get("allpages") as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.s("title") }
+        val next = ((o["continue"] as? JsonObject)?.get("apcontinue") as? JsonPrimitive)?.content
+        return titles to next
+    }
+
+    /** Titoli delle pagine che parlano di qualcosa (es. un gioco su una wiki di serie). -> (titoli, offset successivo o null) */
+    fun searchTitles(q: String, offset: Int): Pair<List<String>, Int?> {
+        val o = call("action=query&list=search&srsearch=${NintendoEu.enc(q)}&srlimit=500&srnamespace=0&srprop=&sroffset=$offset")
+        val titles = ((o["query"] as? JsonObject)?.get("search") as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.s("title") }
+        val next = ((o["continue"] as? JsonObject)?.get("sroffset") as? JsonPrimitive)?.intOrNull
+        return titles to next
     }
 
     /** Indirizzo diretto di un file della wiki (es. l'immagine di una mappa). */

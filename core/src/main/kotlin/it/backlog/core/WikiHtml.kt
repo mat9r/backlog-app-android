@@ -7,20 +7,30 @@ import org.jsoup.nodes.TextNode
 import java.net.URLDecoder
 
 /** Testo con stili: grassetto, corsivo e link (interni alla wiki o esterni). */
+@kotlinx.serialization.Serializable
 data class Rich(val text: String, val spans: List<Span> = emptyList()) {
+    @kotlinx.serialization.Serializable
     data class Span(val start: Int, val end: Int, val kind: Kind, val target: String = "")
     enum class Kind { BOLD, ITALIC, WIKI_LINK, WEB_LINK }
     val isBlank get() = text.isBlank()
 }
 
 /** Una pagina della wiki convertita in blocchi che l'app disegna in modo nativo (niente webview). */
+@kotlinx.serialization.Serializable
 sealed interface Block {
+    @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("heading")
     data class Heading(val level: Int, val text: String) : Block
+    @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("para")
     data class Para(val rich: Rich) : Block
+    @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("bullet")
     data class Bullet(val rich: Rich, val depth: Int, val ordered: Boolean = false, val n: Int = 0) : Block
+    @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("image")
     data class Image(val url: String, val caption: String = "") : Block
+    @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("infobox")
     data class Infobox(val title: String, val image: String?, val rows: List<Pair<String, Rich>>) : Block
+    @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("table")
     data class Table(val rows: List<List<Rich>>, val header: Boolean) : Block
+    @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("quote")
     data class Quote(val rich: Rich) : Block
 }
 
@@ -28,6 +38,20 @@ sealed interface Block {
  * Converte l'HTML di una pagina MediaWiki (Fandom, Wikipedia e altre) in [Block].
  * Toglie quello che non serve sul telefono: modifica, note, indici, riquadri di navigazione, script.
  */
+/** Indirizzi di tutte le immagini di una pagina (per salvarla offline). */
+fun List<Block>.imageUrls(): List<String> = flatMap { b ->
+    when (b) { is Block.Image -> listOf(b.url); is Block.Infobox -> listOfNotNull(b.image); else -> emptyList() }
+}.distinct()
+
+/** La stessa pagina con le immagini sostituite (es. con i file salvati sul telefono). */
+fun List<Block>.replaceImages(map: Map<String, String>): List<Block> = map { b ->
+    when (b) {
+        is Block.Image -> map[b.url]?.let { b.copy(url = it) } ?: b
+        is Block.Infobox -> b.image?.let { map[it] }?.let { b.copy(image = it) } ?: b
+        else -> b
+    }
+}
+
 object WikiHtml {
     private val DROP = listOf(
         "script", "style", "noscript", "link", "meta", ".mw-editsection", ".reference", "sup.reference", ".reflist", ".references",

@@ -75,10 +75,10 @@ class BacklogWidget : GlanceAppWidget() {
 
     @Composable
     private fun Content(inCorso: List<Line>, prossime: List<Line>) {
-        val bg = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF1B1E29))
+        val bg = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF1C1826))
         val ink = ColorProvider(day = Color(0xFF161A25), night = Color(0xFFE9EBF3))
         val muted = ColorProvider(day = Color(0xFF5B6377), night = Color(0xFF9BA2B6))
-        val accent = ColorProvider(day = Color(0xFF3A4CD6), night = Color(0xFF8191FF))
+        val accent = ColorProvider(day = Color(0xFF7C3AED), night = Color(0xFFB69CFF))
         Column(
             GlanceModifier.fillMaxSize().background(bg).cornerRadius(16.dp).padding(12.dp)
                 .clickable(actionStartActivity<MainActivity>()),

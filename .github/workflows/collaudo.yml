@@ -39,7 +39,7 @@ jobs:
           COLLAUDO: "1"
           PARTE: ${{ matrix.parte }}
           PARTI: "12"
-          GIOCHI: ${{ inputs.giochi }}
+          GIOCHI: "Baldur's Gate 3|Genshin Impact|It Takes Two|Hyrule Warriors: L'era della calamità|Monster Hunter Stories 3: Twisted Reflection|Monster Hunter Wilds|Monster Hunter: World|Xenoblade Chronicles 3|Dark Souls III|Red Dead Redemption 2|Grand Theft Auto V|Kingdom Hearts III|Persona 5 Royal|The Witcher 3: Wild Hunt|Rune Factory 5|Divinity: Original Sin 2"
         run: ./gradlew :core:test --tests "*Collaudo*" --no-daemon -q
       - name: Rapporto
         if: always()

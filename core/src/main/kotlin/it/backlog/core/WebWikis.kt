@@ -35,7 +35,7 @@ object WebWikis {
         "pokemon" to "https://bulbapedia.bulbagarden.net/wiki/Main_Page",
         "mario" to "https://www.mariowiki.com/Main_Page",
         "luigi" to "https://www.mariowiki.com/Main_Page", "yoshi" to "https://www.mariowiki.com/Main_Page", "wario" to "https://www.mariowiki.com/Main_Page",
-        "hollow knight" to "https://hollowknight.wiki/", "silksong" to "https://silksong.wiki/",
+        "hollow knight" to "https://hollowknight.wiki/mw/api.php", "silksong" to "https://hollowknight.wiki/mw/api.php",
         "baldur s gate 3" to "https://bg3.wiki/", "factorio" to "https://wiki.factorio.com/", "balatro" to "https://balatrowiki.org/",
         "undertale" to "https://undertale.wiki/", "fallout" to "https://fallout.wiki/",
         "elder scrolls" to "https://en.uesp.net/wiki/Main_Page", "skyrim" to "https://en.uesp.net/wiki/Main_Page",

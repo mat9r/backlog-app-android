@@ -66,6 +66,8 @@ class Net(val client: OkHttpClient = defaultClient()) {
         // "Troppe richieste" (429) o servizio occupato (503): si riprova un paio di volte, aspettando quanto chiede il server
         var attempt = 0
         val gate = gateOf(req.url.host)
+        // per una richiesta di cui si può fare a meno non si fa la fila: il sito ha appena detto di rallentare
+        if (retries <= 1 && gate.until - System.currentTimeMillis() > 500) throw NetError(429, "HTTP 429 da ${req.url.host}")
         while (true) {
             // se il sito ha chiesto di rallentare, aspettano tutte le richieste dirette lì (non solo quella rifiutata)
             if (retries > 0) (gate.until - System.currentTimeMillis()).coerceAtMost(8000).takeIf { it > 0 }?.let { try { Thread.sleep(it) } catch (e: InterruptedException) { throw NetError(0, "interrotto") } }
@@ -79,6 +81,7 @@ class Net(val client: OkHttpClient = defaultClient()) {
                         gate.until = maxOf(gate.until, System.currentTimeMillis() + wait * 1000)
                         return@use null
                     }
+                    if (r.code == 429) gate.until = maxOf(gate.until, System.currentTimeMillis() + (r.header("Retry-After")?.toLongOrNull()?.coerceIn(1, 8) ?: 2) * 1000)
                     throw NetError(r.code, "HTTP ${r.code} da ${req.url.host}")
                 } ?: continue
             } catch (e: NetError) { throw e } catch (e: InterruptedException) { throw NetError(0, "interrotto") } catch (e: IOException) {

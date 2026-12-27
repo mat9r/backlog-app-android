@@ -47,7 +47,8 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
         busy = false
         val wikis = wikis(titles, links, extraApis)
         // se una wiki non ha risposto e non se ne è trovata nessuna, la ricerca non vale come definitiva
-        val reached = if (wikis.isEmpty() && busy) false else linksR.isSuccess || it0 != null || en0 != null || wikis.isNotEmpty()
+        // e nemmeno se Wikidata e Wikipedia hanno rifiutato tutto: le wiki trovate si usano, ma la prossima volta si riprova
+        val reached = !(wikis.isEmpty() && busy) && (linksR.isSuccess || it0 != null || en0 != null)
         return Sources(links, titles, it0, en0, wikis, reached)
     }
 

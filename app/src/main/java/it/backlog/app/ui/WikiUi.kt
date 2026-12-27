@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +74,7 @@ import it.backlog.app.BacklogApp
 import it.backlog.core.Block
 import it.backlog.core.MediaWiki
 import it.backlog.core.Rich
+import it.backlog.core.fold
 import kotlinx.coroutines.launch
 
 /** Testo della wiki con grassetti, corsivi e link toccabili (interni: si aprono nell'app; esterni: nel browser). */
@@ -172,7 +174,10 @@ fun BlockView(b: Block, highlight: String = "", onWiki: (String) -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WikiPageScreen(gameId: String, api: String, title: String, onBack: () -> Unit, onPage: (String) -> Unit) {
+fun WikiPageScreen(gameId: String, api: String, address: String, onBack: () -> Unit, onPage: (String) -> Unit) {
+    // "Pagina#Sezione" apre la pagina già in quel punto
+    val title = address.substringBefore('#').trim()
+    val anchor = address.substringAfter('#', "").trim()
     val ctx = LocalContext.current
     val app = ctx.applicationContext as BacklogApp
     val guide = app.guide
@@ -218,6 +223,12 @@ fun WikiPageScreen(gameId: String, api: String, title: String, onBack: () -> Uni
     val matches = if (p0 != null && query.trim().length >= 2) p0.blocks.indices.filter { blockText(p0.blocks[it]).contains(query.trim(), true) } else emptyList()
     // il primo elemento della lista è l'intestazione: i blocchi partono dalla posizione 1
     fun jump(blockIndex: Int) = scope.launch { list.animateScrollToItem(blockIndex + 1) }
+    var placed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(p0) {
+        if (p0 == null || placed || anchor.isEmpty()) return@LaunchedEffect
+        placed = true
+        headings.firstOrNull { (_, h) -> fold(h.text) == fold(anchor) }?.let { (i, _) -> list.scrollToItem(i + 1) }
+    }
     LaunchedEffect(query) { hit = 0; if (matches.isNotEmpty()) list.animateScrollToItem(matches[0] + 1) }
     val onWiki: (String) -> Unit = { t -> if (previewOn) preview = t else onPage(t) }
     val saved = page?.title?.let { it in data.salvate } == true

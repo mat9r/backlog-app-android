@@ -66,7 +66,34 @@ class MediaWiki(private val net: Net, val api: String) {
         val t = p.s("title")
         val html = p["text"].let { if (it is JsonObject) it.s("*") else (it as? JsonPrimitive)?.content.orEmpty() }
         val secs = (p["sections"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.s("line")?.let { l -> org.jsoup.Jsoup.parse(l).text() } }
-        return Page(t, WikiHtml.parse(html, site().base), pageUrl(t), secs)
+        return Page(t, WikiHtml.parse(html, site().base, site().articlePath), pageUrl(t), secs)
+    }
+
+    /** Titolo vero e HTML di una pagina. */
+    fun html(title: String): Pair<String, String> {
+        val p = call("action=parse&page=${NintendoEu.enc(title)}&prop=text&redirects=1&disableeditsection=1&disabletoc=1")["parse"] as? JsonObject ?: throw NetError(-1, "pagina non trovata")
+        return p.s("title") to p["text"].let { if (it is JsonObject) it.s("*") else (it as? JsonPrimitive)?.content.orEmpty() }
+    }
+
+    /** I menu del sito, scritti dagli autori della wiki. */
+    fun menus(): List<String> = contents(listOf("MediaWiki:Wiki-navigation", "MediaWiki:Sidebar")).toSortedMap(reverseOrder()).values.toList()
+
+    /** Le voci di un elenco con le miniature, nell'ordine dato; quelle che non esistono si saltano. */
+    fun members(entries: List<WikiIndex.Entry>): List<Member> {
+        val out = LinkedHashMap<String, Member>()
+        for (chunk in entries.map { if (it.category) "Category:" + it.target else it.target.substringBefore('#').trim() }.filter { it.isNotEmpty() && '|' !in it }.distinct().chunked(50)) {
+            val q = call("action=query&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=200&pilimit=50&titles=" + NintendoEu.enc(chunk.joinToString("|")))["query"] as? JsonObject ?: continue
+            val to = HashMap<String, String>()
+            for (k in listOf("normalized", "redirects")) (q[k] as? JsonArray)?.forEach { e -> (e as? JsonObject)?.let { to[it.s("from")] = it.s("to") } }
+            val pages = (q["pages"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.filter { !it.containsKey("missing") && !it.containsKey("invalid") }.associateBy { it.s("title") }
+            for (t in chunk) {
+                val real = to[t]?.let { to[it] ?: it } ?: t
+                val p = pages[real] ?: continue
+                val cat = (p["ns"] as? JsonPrimitive)?.intOrNull == 14
+                out.putIfAbsent(real, Member(if (cat) real.substringAfter(':') else real, (p["thumbnail"] as? JsonObject)?.s("source")?.ifEmpty { null }, cat))
+            }
+        }
+        return out.values.toList()
     }
 
     data class Member(val title: String, val thumb: String?, val isCategory: Boolean)
@@ -200,7 +227,7 @@ class MediaWiki(private val net: Net, val api: String) {
         val o = call("action=parse&page=${NintendoEu.enc(title)}&prop=text&section=0&redirects=1&disableeditsection=1&disabletoc=1")
         val p = o["parse"] as? JsonObject ?: throw NetError(-1, "pagina non trovata")
         val html = p["text"].let { if (it is JsonObject) it.s("*") else (it as? JsonPrimitive)?.content.orEmpty() }
-        val blocks = WikiHtml.parse(html, site().base)
+        val blocks = WikiHtml.parse(html, site().base, site().articlePath)
         val para = blocks.filterIsInstance<Block.Para>().firstOrNull { it.rich.text.length > 40 }?.rich?.text
             ?: blocks.filterIsInstance<Block.Para>().firstOrNull()?.rich?.text.orEmpty()
         return Triple(p.s("title").ifEmpty { title }, para.take(700), blocks.imageUrls().firstOrNull())

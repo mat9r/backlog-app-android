@@ -14,6 +14,7 @@ import it.backlog.core.Net
 import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
 import it.backlog.core.WikiArticle
+import it.backlog.core.WikiIndex
 import it.backlog.core.Wikipedia
 import it.backlog.core.MapFinder
 import it.backlog.core.SourceFinder
@@ -29,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -92,7 +94,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         val s = SourceFinder(net, ::wiki).find(g, cur.titoloEn, (listOfNotNull(cur.wikiApi) + cur.wikiTrovate).distinct())
         val web = webWikis(s.titles)
         update(g.id) { it.withSources(s, web, SOURCES_VERSION) }
-        topicCache.clear(); mapLists.clear()
+        topicCache.clear(); mapLists.clear(); indexCache.clear()
         data(g.id).value
     }
 
@@ -219,6 +221,36 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
 
     suspend fun members(api: String, category: String, cont: String?): Pair<List<MediaWiki.Member>, String?> =
         withContext(Dispatchers.IO) { wiki(api).categoryMembers(category, cont) }
+
+    // ---------- indice della wiki (menu, riquadri ed elenchi della pagina del gioco) ----------
+    private val indexCache = ConcurrentHashMap<String, WikiIndex.Home>()
+    suspend fun wikiHome(api: String, g: Game): WikiIndex.Home = withContext(Dispatchers.IO) {
+        val k = "$api|${g.id}"
+        indexCache[k] ?: run {
+            val d = data(g.id).value
+            val page = d.wikiVerificate.firstOrNull { it.api == api }?.pagina ?: d.wikiTitle.takeIf { api == d.wikiApi }
+                // wiki scelta a mano: la pagina del gioco si cerca adesso
+                ?: runCatching { wiki(api).gamePage(titles(g)) }.getOrNull()
+            val home = WikiIndex.load(wiki(api), titles(g), isOwn(api, g), page)
+            // se la wiki non ha un menu per questo gioco, valgono i suoi argomenti di Esplora
+            val few = home.cards.count { !it.ofSeries } < 4
+            val more = if (few) runCatching { topics(api, g) }.getOrDefault(emptyList()).filter { !it.ofSeries }.map { f ->
+                WikiIndex.Card(f.category, listOf(WikiIndex.Entry(f.category, f.category, true)), false, f.topic)
+            } else emptyList()
+            val mine = home.cards.filter { !it.ofSeries }
+            home.copy(cards = WikiIndex.merge(mine + more + home.cards.filter { it.ofSeries })).also {
+                // se la pagina del gioco non ha risposto si riprova la prossima volta
+                if (page == null || it.page != null) indexCache[k] = it
+            }
+        }
+    }
+
+    /** Le pagine di una scheda dell'indice, con le miniature. */
+    suspend fun indexMembers(gameId: String, api: String, title: String): List<MediaWiki.Member> = withContext(Dispatchers.IO) {
+        val g = repo.games.first().first { it.id == gameId }
+        val card = wikiHome(api, g).cards.firstOrNull { it.title == title } ?: return@withContext emptyList()
+        wiki(api).members(card.entries)
+    }
 
     private val summaries = LruCache<String, Triple<String, String, String?>>(60)
     suspend fun summary(api: String, title: String): Triple<String, String, String?> = withContext(Dispatchers.IO) {

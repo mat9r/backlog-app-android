@@ -60,12 +60,17 @@ import kotlinx.coroutines.launch
  * Tutte le pagine di una categoria della wiki (es. "Bosses"), con le miniature.
  * Ogni pagina si apre nel lettore; con + la si mette in checklist, oppure si importa l'intera categoria.
  */
+/** Davanti al nome di una scheda dell'indice della wiki, per distinguerla da una categoria. */
+const val INDEX_CARD = "indice:"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CategoryScreen(gameId: String, api: String, category: String, onBack: () -> Unit, onPage: (String) -> Unit, onCategory: (String) -> Unit) {
+fun CategoryScreen(gameId: String, api: String, name: String, onBack: () -> Unit, onPage: (String) -> Unit, onCategory: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as BacklogApp
     val guide = app.guide
     val data by guide.data(gameId).collectAsState()
+    val fromIndex = name.startsWith(INDEX_CARD)
+    val category = name.removePrefix(INDEX_CARD)
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<MediaWiki.Member>>(emptyList()) }
     var cont by remember { mutableStateOf<String?>(null) }
@@ -80,7 +85,7 @@ fun CategoryScreen(gameId: String, api: String, category: String, onBack: () -> 
         if (ended) return
         loading = true
         try {
-            val (l, next) = guide.members(api, category, cont)
+            val (l, next) = if (fromIndex) guide.indexMembers(gameId, api, category) to null else guide.members(api, category, cont)
             items = (items + l).distinctBy { it.title + it.isCategory }
             cont = next; ended = next == null; err = null
         } catch (e: Exception) { err = "La wiki non risponde: controlla la connessione." }
@@ -140,7 +145,7 @@ fun CategoryScreen(gameId: String, api: String, category: String, onBack: () -> 
                     err != null -> Column { Text(err!!, fontSize = 13.sp); TextButton({ retry++ }) { Text("Riprova") } }
                     loading -> Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
                     !ended -> LaunchedEffect(items.size) { more() }
-                    items.isEmpty() -> Text("Questa categoria è vuota.", fontSize = 13.sp)
+                    items.isEmpty() -> Text("Qui non c'è nessuna pagina.", fontSize = 13.sp)
                 }
             }
         }

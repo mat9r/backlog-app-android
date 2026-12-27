@@ -10,6 +10,7 @@ import it.backlog.core.MapFinder
 import it.backlog.core.MediaWiki
 import it.backlog.core.Net
 import it.backlog.core.SourceFinder
+import it.backlog.core.WikiIndex
 import it.backlog.core.allFor
 import java.io.File
 import java.util.concurrent.Callable
@@ -42,7 +43,7 @@ class Collaudo {
         val ex = Executors.newFixedThreadPool(1)
         val res = games.map { t -> ex.submit(Callable { runCatching { report(net, t) }.getOrElse { "## $t\n!! ERRORE $it" } }) }.map { it.get() }
         ex.shutdown()
-        val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! QUASI", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! GUIDA NON", "!! NUMERO", "!! ERRORE", "!! RETE")
+        val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! QUASI", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! INDICE vuoto", "!! INDICE solo", "!! GUIDA NON", "!! NUMERO", "!! ERRORE", "!! RETE")
         val sum = "Giochi: ${games.size}\n" + bad.joinToString("\n") { b -> "$b: ${res.count { r -> r.contains(b) }}" }
         File("build/collaudo.txt").apply { parentFile.mkdirs() }.writeText(sum + "\n\n" + res.joinToString("\n") + "\nRIFIUTI " + codes.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(30) + "\nRICHIESTE " + sites.values.sumOf { it[0] } + " " + sites.entries.sortedByDescending { it.value[1] }.take(12).map { "${it.key} n=${it.value[0]} ms=${it.value[1]}" })
         println(sum)
@@ -78,6 +79,14 @@ class Collaudo {
             w0.page?.let { p -> appendLine("  categorie della pagina: " + runCatching { get(w0.api).categoriesOf(listOf(p)).values.firstOrNull() }.getOrNull()) }
         }
         appendLine("  temi: " + l.joinToString("; ") { "${it.topic.key}=${it.category}(${it.size})${if (it.ofSeries) "*" else ""}" })
+        val ti = System.currentTimeMillis()
+        val home = runCatching { WikiIndex.load(get(w0.api), s.titles, w0.own, w0.page) }.getOrElse { appendLine("!! ERRORE indice $it"); null }
+        if (home != null) {
+            val mine = home.cards.filter { !it.ofSeries }
+            if (home.cards.isEmpty()) appendLine("!! INDICE vuoto") else if (mine.isEmpty()) appendLine("!! INDICE solo serie")
+            appendLine("  indice ${System.currentTimeMillis() - ti} ms, ${mine.size} schede, ${mine.sumOf { it.entries.size }} voci, generali ${home.cards.size - mine.size}, intro=${home.intro.length} img=${home.image != null}: " +
+                mine.take(14).joinToString("; ") { c -> "${c.title}(${c.entries.size}) " + c.entries.take(2).joinToString("/") { it.target } })
+        }
         val t2 = System.currentTimeMillis()
         for (wk in s.wikis.take(3)) {
             val maps = runCatching { MapFinder.find(get(wk.api), s.titles, wk.own) }.getOrElse { appendLine("!! ERRORE mappe ${wk.name}: $it"); emptyList() }

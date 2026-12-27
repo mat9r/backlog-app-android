@@ -41,7 +41,7 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
 
     /** Di chi parla questo nome, e con quanta precisione (più alto = più preciso). */
     fun about(name: String): Pair<About, Int> {
-        val acr = name.split(Regex("[\\s()]+")).filter { GuideTopics.looksAcronym(it) && !ROMAN.matches(it) }
+        val acr = name.split(Regex("[\\s():]+")).filter { GuideTopics.looksAcronym(it) && !ROMAN.matches(it) }
         val good = acr.filter { GuideTopics.acronymMatches(it, full) }
         if (good.isNotEmpty()) return About.THIS to 20 + good.maxOf { it.length }
         // gli anni tra parentesi ("Resident Evil 4 (2005)") non sono numeri della serie

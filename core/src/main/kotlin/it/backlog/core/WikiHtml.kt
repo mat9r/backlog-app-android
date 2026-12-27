@@ -60,9 +60,20 @@ object WikiHtml {
         ".navigation-not-searchable", ".mw-collapsible-toggle", "audio", "video", ".audio-button", "#catlinks", ".catlinks",
     ).joinToString(", ")
 
-    fun parse(html: String, baseUrl: String = ""): List<Block> {
+    /** Contenuto della pagina, con i link interni sempre nella forma "/wiki/Titolo" (alcune wiki usano "/w/…" o "/…"). */
+    fun root(html: String, baseUrl: String = "", articlePath: String = "/wiki/\$1"): Element {
         val doc = Jsoup.parseBodyFragment(html, baseUrl)
         val root = doc.selectFirst(".mw-parser-output") ?: doc.body()
+        val prefix = articlePath.substringBefore("\$1").let { if ("://" in it) "/" + it.substringAfter("://").substringAfter('/', "") else it }
+        if (prefix.startsWith("/") && "/wiki/" !in prefix) root.select("a[href]").forEach { a ->
+            val h = a.attr("href")
+            if (h.startsWith(prefix) && !h.startsWith("//") && !Regex("^/(index|api)\\.php|^/(images|media|resources|skins)/").containsMatchIn(h)) a.attr("href", "/wiki/" + h.removePrefix(prefix))
+        }
+        return root
+    }
+
+    fun parse(html: String, baseUrl: String = "", articlePath: String = "/wiki/\$1"): List<Block> {
+        val root = root(html, baseUrl, articlePath)
         root.select(DROP).remove()
         val out = ArrayList<Block>()
         blocks(root, out, 0)
@@ -225,7 +236,7 @@ object WikiHtml {
 
     /** "/wiki/Hornet" -> pagina interna "Hornet"; "https://…" -> link esterno; ancore e file -> niente. */
     fun link(href: String): Pair<Rich.Kind, String>? {
-        if (href.isEmpty() || href.startsWith("#")) return null
+        if (href.isEmpty() || href.startsWith("#") || "redlink=1" in href) return null
         val wiki = Regex("(?:^|/)wiki/([^?#]+)").find(href)
         if (wiki != null && (href.startsWith("/") || href.contains(".fandom.com/") || href.contains("wikipedia.org/"))) {
             val t = runCatching { URLDecoder.decode(wiki.groupValues[1], "UTF-8") }.getOrDefault(wiki.groupValues[1]).replace('_', ' ')

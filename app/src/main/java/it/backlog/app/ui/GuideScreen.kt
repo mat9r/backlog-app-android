@@ -77,6 +77,7 @@ import it.backlog.core.PlayTime
 import it.backlog.core.Sessione
 import it.backlog.core.VoceDiario
 import it.backlog.core.WikiArticle
+import it.backlog.core.WikiIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -122,7 +123,7 @@ fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> 
             when (tab) {
                 0 -> Overview(g, data, searching) { scope.launch { searching = true; runCatching { guide.ensureSources(g, force = true) }; searching = false } }
                 1 -> ExploreTab(g, data, searching, onCategory) { tab = 2 }
-                2 -> WikiTab(g, data, searching, onPage)
+                2 -> WikiTab(g, data, searching, onPage, onCategory)
                 3 -> MapsTab(g, data, onMap, onPersonalMap)
                 4 -> ProgressTab(g, data, onPage)
                 5 -> DiaryTab(g, data)
@@ -191,7 +192,7 @@ private fun Overview(g: Game, data: GuideData, searching: Boolean, onRetry: () -
 
 // ---------------------------------------------------------------- Wiki
 @Composable
-private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (String, String) -> Unit) {
+private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (String, String) -> Unit, onCategory: (String, String) -> Unit) {
     val guide = (LocalContext.current.applicationContext as BacklogApp).guide
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -204,6 +205,15 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
     var webMsg by remember { mutableStateOf<String?>(null) }
     var q by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<MediaWiki.SearchHit>?>(null) }
+    var home by remember(api) { mutableStateOf<WikiIndex.Home?>(null) }
+    var homeFailed by remember(api) { mutableStateOf(false) }
+    var homeRetry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(api, data.wikiTitle, data.titoloEn, homeRetry) {
+        if (api == null) return@LaunchedEffect
+        homeFailed = false
+        val r = runCatching { guide.wikiHome(api, g) }
+        home = r.getOrNull() ?: home; homeFailed = r.isFailure
+    }
     LaunchedEffect(api) { site = api?.let { a -> runCatching { withContext(Dispatchers.IO) { guide.wiki(a).site() } }.getOrNull() } }
     LaunchedEffect(api, q) {
         if (api == null || q.trim().length < 2) { hits = null; return@LaunchedEffect }
@@ -215,24 +225,6 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         webMsg?.let { m -> item { Text(m, fontSize = 13.sp, color = LocalPalette.current.done.fg) } }
-        if (data.wikiWeb.isNotEmpty()) item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Altre wiki e guide", fontWeight = FontWeight.Bold)
-                    Hint("Siti che non si possono leggere nell'app: si aprono nel browser interno.")
-                    data.wikiWeb.forEach { l ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clickable { uri.openUri(l.url) }.padding(vertical = 4.dp)) {
-                                Text(l.nome, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                                Text(l.url.removePrefix("https://").removePrefix("www."), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            IconButton({ scope.launch { guide.update(g.id) { d -> d.copy(wikiWeb = d.wikiWeb.filter { it.url != l.url }) } } }) { Icon(Icons.Filled.Clear, "Togli") }
-                        }
-                    }
-                    if (api != null) TextButton({ changing = true }) { Text("+ Aggiungi un'altra wiki") }
-                }
-            }
-        }
         if (api == null || changing) item {
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -289,15 +281,37 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            item { OfflineCard(g, api, site?.name) }
             val h = hits
             if (h != null) {
                 if (h.isEmpty()) item { Hint("Nessun risultato.") }
                 items(h) { r -> PageRow(r.title, r.snippet) { onPage(api, r.title) } }
             } else {
+                val hm = home
+                when {
+                    hm != null -> {
+                        if (hm.page != null) item { GamePageCard(hm) { t -> onPage(api, t) } }
+                        val (series, mine) = hm.cards.partition { it.ofSeries }
+                        if (mine.isNotEmpty()) item {
+                            Text("Indice della wiki", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(top = 6.dp))
+                            Hint("Gli argomenti scelti da chi scrive la wiki. Tocca una scheda per sfogliarla, leggerla o farne una checklist.")
+                        }
+                        items(mine.chunked(2)) { row -> IndexRow(row, data, api, onPage, onCategory) }
+                        if (series.isNotEmpty()) item {
+                            Text(if (mine.isEmpty()) "Indice della wiki" else "Di tutta la wiki", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                            Hint("Questa wiki copre più giochi: qui dentro ci sono anche pagine degli altri titoli della serie.")
+                        }
+                        items(series.chunked(2)) { row -> IndexRow(row, data, api, onPage, onCategory) }
+                        if (hm.cards.isEmpty()) item { Hint("Questa wiki non ha un indice che so leggere: usa la ricerca qui sopra o la scheda Esplora.") }
+                    }
+                    homeFailed -> item {
+                        Hint("Non riesco a leggere l'indice della wiki: controlla la connessione. Le pagine salvate si aprono lo stesso.")
+                        TextButton({ homeRetry++ }) { Text("Riprova") }
+                    }
+                    else -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Hint("Leggo l'indice della wiki…") } }
+                }
                 item {
-                    val main = data.wikiTitle ?: site?.mainPage
-                    if (main != null) PageRow(if (data.wikiTitle != null) "Pagina del gioco: $main" else "Pagina principale della wiki", null) { onPage(api, main) }
+                    val main = site?.mainPage
+                    if (main != null) TextButton({ onPage(api, main) }) { Text("Apri la pagina principale della wiki") }
                 }
                 if (data.salvate.isNotEmpty()) {
                     item { Text("Pagine salvate ★", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp)) }
@@ -308,8 +322,79 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
                     items(data.recenti.filter { it !in data.salvate }.take(10)) { t -> PageRow(t, null) { onPage(api, t) } }
                 }
                 item { Hint("Le pagine si leggono nell'app; quelle già aperte restano disponibili anche senza rete. Tocca ★ in una pagina per salvarla qui.") }
+                item { OfflineCard(g, api, site?.name) }
             }
         }
+        if (data.wikiWeb.isNotEmpty()) item {
+            SectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Altre wiki e guide", fontWeight = FontWeight.Bold)
+                    Hint("Siti che non si possono leggere nell'app: si aprono nel browser interno.")
+                    data.wikiWeb.forEach { l ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable { uri.openUri(l.url) }.padding(vertical = 4.dp)) {
+                                Text(l.nome, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                                Text(l.url.removePrefix("https://").removePrefix("www."), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton({ scope.launch { guide.update(g.id) { d -> d.copy(wikiWeb = d.wikiWeb.filter { it.url != l.url }) } } }) { Icon(Icons.Filled.Clear, "Togli") }
+                        }
+                    }
+                    if (api != null) TextButton({ changing = true }) { Text("+ Aggiungi un'altra wiki") }
+                }
+            }
+        }
+    }
+}
+
+/** La pagina del gioco in breve: immagine, introduzione, dati principali e sezioni da aprire direttamente. */
+@Composable
+private fun GamePageCard(h: WikiIndex.Home, onOpen: (String) -> Unit) {
+    val page = h.page ?: return
+    var full by rememberSaveable(page) { mutableStateOf(false) }
+    SectionCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            h.image?.let { AsyncImage(it, page, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen(page) }) }
+            Text(page, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (h.intro.isNotBlank()) Text(h.intro, fontSize = 14.sp, lineHeight = 20.sp, maxLines = if (full) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { full = !full })
+            if (full) h.facts.forEach { (k, v) ->
+                Row {
+                    Text(k, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(110.dp))
+                    Text(v, fontSize = 13.sp)
+                }
+            }
+            if (h.sections.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                h.sections.forEach { t -> androidx.compose.material3.AssistChip(onClick = { onOpen("$page#$t") }, label = { Text(t, maxLines = 1) }) }
+            }
+            Row {
+                TextButton({ onOpen(page) }) { Text("Leggi la pagina") }
+                TextButton({ full = !full }) { Text(if (full) "Mostra meno" else "Mostra di più") }
+            }
+        }
+    }
+}
+
+/** Due schede dell'indice affiancate, come in Esplora. */
+@Composable
+private fun IndexRow(row: List<WikiIndex.Card>, data: GuideData, api: String, onPage: (String, String) -> Unit, onCategory: (String, String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        row.forEach { c ->
+            val one = c.single
+            val topic = c.topic
+            val group = if (one != null && one.category) one.target else c.title
+            val done = data.checklist.filter { it.gruppo == group }
+            SectionCard(Modifier.weight(1f).clickable {
+                if (one == null) onCategory(api, INDEX_CARD + c.title) else if (one.category) onCategory(api, one.target) else onPage(api, one.target)
+            }) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(topic?.emoji ?: if (one != null && !one.category) "📄" else "📚", fontSize = 24.sp)
+                    Text(topic?.label ?: c.title, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (topic != null) Text(c.title, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (one == null) "${c.entries.size} voci" else if (one.category) "Categoria" else "Pagina", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (done.isNotEmpty()) Text("✓ ${done.count { it.fatto }}/${done.size} in checklist", fontSize = 12.sp, color = LocalPalette.current.done.fg)
+                }
+            }
+        }
+        if (row.size == 1) Spacer(Modifier.weight(1f))
     }
 }
 

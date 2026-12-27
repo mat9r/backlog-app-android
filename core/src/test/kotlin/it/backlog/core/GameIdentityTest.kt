@@ -1,0 +1,68 @@
+package it.backlog.core
+
+import it.backlog.core.GameIdentity.About.NONE
+import it.backlog.core.GameIdentity.About.OTHER
+import it.backlog.core.GameIdentity.About.THIS
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Casi trovati dal collaudo sulle wiki vere: ognuno era una categoria o una mappa del gioco sbagliato. */
+class GameIdentityTest {
+    private fun check(title: String, site: String, vararg cases: Pair<String, GameIdentity.About>) {
+        val id = GameIdentity(listOf(title), site)
+        for ((name, want) in cases) assertEquals(want, id.about(name).first, "$title: $name")
+    }
+
+    @Test fun categorieDiAltriGiochi() {
+        check("Kingdom Hearts III", "Kingdom Hearts Wiki", "Kingdom Hearts II armor" to OTHER, "Kingdom Hearts III enemies" to THIS, "Bosses" to NONE)
+        check("Kirby and the Forgotten Land", "WiKirby", "Items in Kirby Air Ride" to OTHER, "Bosses in Kirby and the Forgotten Land" to THIS, "Dream Land locations" to NONE)
+        check("Red Dead Redemption 2", "Red Dead Wiki", "Weapons in Redemption 2" to THIS, "Mythical creatures in Redemption" to OTHER)
+        check("Cyberpunk 2077", "Cyberpunk Wiki", "Cyberpunk 2020 Equipment" to OTHER, "Cyberpunk 2077 Weapons" to THIS)
+        check("Animal Crossing: New Horizons", "Nookipedia", "New Horizons accessories" to THIS, "Animal Crossing characters" to NONE)
+        check("Final Fantasy X/X-2 HD Remaster", "Final Fantasy Wiki", "Enemies in Final Fantasy XIII-2" to OTHER, "Bosses in Final Fantasy X-2" to THIS)
+        check("Hollow Knight: Silksong", "Hollow Knight Wiki", "Quests (Hollow Knight)" to OTHER, "Bosses (Silksong)" to THIS)
+        check("Diablo IV", "Diablo Wiki", "Act IV Achievements" to NONE, "Diablo IV Items" to THIS, "Weapons (Diablo III)" to OTHER)
+    }
+
+    @Test fun sigleENumeri() {
+        check("Persona 5 Royal", "Megami Tensei Wiki", "Persona 5 Skills" to THIS, "Persona 3 Reload Items" to OTHER)
+        check("Rune Factory 5", "Rune Factory Wiki", "Items (RF5)" to THIS, "Items (RF4)" to OTHER)
+        check("Uncharted 4: A Thief's End", "Uncharted Wiki", "Weapons in A Thief's End" to THIS)
+        check("Xenoblade Chronicles 3", "Xenoblade Wiki", "XC3 Bosses" to THIS, "XC2 Bosses" to OTHER)
+        check("Resident Evil 4", "Resident Evil Wiki", "Resident Evil 4 (2005) weapons" to THIS)
+    }
+
+    @Test fun nomeCheDistingue() {
+        assertTrue("Odyssey" in GameIdentity(listOf("Super Mario Odyssey"), "Super Mario Wiki").shortNames())
+        assertEquals(0.0, GameIdentity(listOf("Split Fiction"), "Logopedia", "https://logos.fandom.com/api.php").overlap())
+        assertEquals(1.0, GameIdentity(listOf("Mario Kart 8 Deluxe"), "Mario Kart Racing Wiki").overlap())
+    }
+
+    @Test fun argomentiSuWikiDiSerie() {
+        val cats = listOf("Kingdom Hearts II armor" to 30, "Weapons" to 60, "9th century weapons" to 319, "Kingdom Hearts III bosses" to 40, "Bosses" to 200, "Inactive rights requests" to 13)
+        val f = GuideTopics.find(cats, listOf("Kingdom Hearts III"), "Kingdom Hearts Wiki", own = false).associateBy { it.topic.key }
+        assertEquals("Kingdom Hearts III bosses", f["boss"]!!.category); assertTrue(!f["boss"]!!.ofSeries)
+        assertEquals("Weapons", f["armi"]!!.category); assertTrue(f["armi"]!!.ofSeries)
+        assertEquals(null, f["armature"]); assertEquals(null, f["missioni"])
+    }
+}
+
+class WithSourcesTest {
+    private val good = SourceFinder.Checked("https://witcher.fandom.com/api.php", "Witcher Wiki", false, "The Witcher 3", 100, 90)
+    private fun src(wikis: List<SourceFinder.Checked>, reached: Boolean = true) = SourceFinder.Sources(null, listOf("The Witcher 3"), null, "The Witcher 3", wikis, reached)
+
+    @Test fun sostituisceLaWikiSbagliataTrovataDaSola() {
+        val d = GuideData(wikiApi = "https://logos.fandom.com/api.php", wikiTrovate = listOf("https://logos.fandom.com/api.php"), wikipediaIt = "Un altro gioco").withSources(src(listOf(good)), emptyList(), 3)
+        assertEquals(good.api, d.wikiApi); assertEquals(listOf(good.api), d.wikiTrovate); assertEquals("The Witcher 3", d.wikiTitle)
+        assertEquals(null, d.wikipediaIt); assertEquals(3, d.fontiVersione)
+    }
+
+    @Test fun rispettaLaSceltaELeGuideGiaUsate() {
+        val mine = "https://mia.wiki/api.php"
+        assertEquals(mine, GuideData(wikiApi = mine, wikiScelta = true).withSources(src(listOf(good)), emptyList(), 3).wikiApi)
+        assertEquals(mine, GuideData(wikiApi = mine, salvate = listOf("Boss")).withSources(src(listOf(good)), emptyList(), 3).wikiApi)
+        val off = GuideData(wikiApi = mine, wikiTrovate = listOf(mine), wikipediaIt = "X").withSources(SourceFinder.Sources(null, emptyList(), null, null, emptyList(), false), emptyList(), 3)
+        assertEquals(mine, off.wikiApi); assertEquals("X", off.wikipediaIt); assertEquals(0, off.fontiVersione)
+    }
+}

@@ -2,21 +2,22 @@ package it.backlog.app.data
 
 import android.content.Context
 import android.util.LruCache
-import it.backlog.core.GameLinks
 import it.backlog.core.Game
+import it.backlog.core.GameIdentity
 import it.backlog.core.GuideData
 import it.backlog.core.InteractiveMap
 import it.backlog.core.JSON
 import it.backlog.core.MediaWiki
 import it.backlog.core.PersonalMap
 import it.backlog.core.BROWSER_UA
-import it.backlog.core.baseTitle
 import it.backlog.core.Net
 import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
 import it.backlog.core.WikiArticle
 import it.backlog.core.Wikipedia
-import it.backlog.core.WikiFinder
+import it.backlog.core.MapFinder
+import it.backlog.core.SourceFinder
+import it.backlog.core.withSources
 import it.backlog.core.MapSites
 import it.backlog.core.WebWikis
 import it.backlog.core.GuideTopics
@@ -87,36 +88,11 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
     suspend fun ensureSources(g: Game, force: Boolean = false): GuideData = withContext(Dispatchers.IO) {
         val cur = data(g.id).value
         if (cur.fontiCercate && cur.fontiVersione >= SOURCES_VERSION && !force) return@withContext cur
-        val linksR = runCatching { GameLinks(net).find(g, listOfNotNull(cur.titoloEn)) }
-        val links = linksR.getOrNull()
-        val titles = listOfNotNull(links?.labelEn, cur.titoloEn, g.titolo).distinct()
-        val it0 = links?.wikipediaIt ?: titles.firstNotNullOfOrNull { t -> runCatching { Wikipedia.search(net, "it", t) }.getOrNull() }
-        val en0 = links?.wikipediaEn ?: titles.firstNotNullOfOrNull { t -> runCatching { Wikipedia.search(net, "en", t) }.getOrNull() }
-        // wiki del gioco: prima quelle indicate da Wikidata, poi quelle trovate provando gli indirizzi; le wiki generiche
-        // (es. "Video Game Databank") solo se non c'è altro
-        val fromWd = (links?.fandomApis.orEmpty() + listOfNotNull(links?.fandomApi)).distinct()
-        val found = titles.flatMap { t -> runCatching { WikiFinder.find(net, t, emptyList()) }.getOrDefault(emptyList()).map { it.api } }
-        val series = seriesWikiApis(titles)
-        val all = (fromWd + found + series).distinct()
-        val ranked = all.filter { !GameLinks.isGeneric(it) && !it.contains("/it/") && !it.contains("/pl/") } + all.filter { GameLinks.isGeneric(it) || it.contains("/it/") || it.contains("/pl/") }
-        val web = webWikis(titles)
-        // se la ricerca non è riuscita per problemi di rete si riproverà la prossima volta che si apre la guida
-        val ok = linksR.isSuccess || it0 != null || en0 != null || ranked.isNotEmpty()
-        val bestTitle = links?.fandomTitle?.takeIf { ranked.firstOrNull() == links.fandomApi }
-        update(g.id) { d ->
-            d.copy(
-                wikiTrovate = (listOfNotNull(d.wikiApi) + d.wikiTrovate + ranked).distinct(),
-                wikiWeb = (d.wikiWeb + web).distinctBy { it.url },
-                wikidata = links?.wikidata ?: d.wikidata,
-                wikipediaIt = d.wikipediaIt ?: it0, wikipediaEn = d.wikipediaEn ?: en0,
-                // una wiki generica scelta in passato si sostituisce con quella del gioco, se ora c'è
-                wikiApi = d.wikiApi?.takeIf { !GameLinks.isGeneric(it) || ranked.firstOrNull()?.let(GameLinks::isGeneric) != false } ?: ranked.firstOrNull(),
-                wikiTitle = d.wikiTitle ?: bestTitle,
-                sitoUfficiale = d.sitoUfficiale ?: links?.officialSite,
-                titoloEn = d.titoloEn ?: links?.labelEn,
-                fontiCercate = ok, fontiVersione = if (ok) SOURCES_VERSION else d.fontiVersione,
-            )
-        }
+        // la scelta sta tutta in SourceFinder (core): è lo stesso codice che il collaudo prova sulle wiki vere
+        val s = SourceFinder(net, ::wiki).find(g, cur.titoloEn, (listOfNotNull(cur.wikiApi) + cur.wikiTrovate).distinct())
+        val web = webWikis(s.titles)
+        update(g.id) { it.withSources(s, web, SOURCES_VERSION) }
+        topicCache.clear(); mapLists.clear()
         data(g.id).value
     }
 
@@ -132,7 +108,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         if (w != null) {
             val site = w.site()
             wikis[w.api] = w
-            update(id) { it.copy(wikiApi = w.api, wikiTitle = null, wikiTrovate = (listOf(w.api) + it.wikiTrovate).distinct()) }
+            update(id) { it.copy(wikiApi = w.api, wikiScelta = true, wikiTitle = null, wikiTrovate = (listOf(w.api) + it.wikiTrovate).distinct()) }
             return@withContext WikiAdded.Native(site)
         }
         // non è una wiki MediaWiki (Fextralife, Game8, Monster Buddy…) o non si lascia leggere: si apre nel browser interno
@@ -142,11 +118,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         WikiAdded.Web(link)
     }
 
-    /** API delle grandi wiki di serie (Monster Hunter Wiki, Zelda Wiki, Bulbapedia…) che rispondono. */
-    companion object { const val SOURCES_VERSION = 2 }
-
-    private fun seriesWikiApis(titles: List<String>): List<String> =
-        titles.flatMap { WebWikis.seriesWikis(it) }.distinct().mapNotNull { u -> runCatching { MediaWiki.discover(net, u) }.getOrNull()?.api }
+    companion object { const val SOURCES_VERSION = 3 }
 
     /** Wiki da aprire nel browser interno: siti-guida noti della serie e wiki di Fextralife. */
     private fun webWikis(titles: List<String>): List<SavedLink> =
@@ -186,8 +158,17 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         maps.get("$api|$title") ?: wiki(api).map(title).also { maps.put("$api|$title", it) }
     }
 
-    private val mapLists = ConcurrentHashMap<String, List<String>>()
-    suspend fun mapList(api: String): List<String> = withContext(Dispatchers.IO) { mapLists[api] ?: wiki(api).maps().also { mapLists[api] = it } }
+    private val mapLists = ConcurrentHashMap<String, List<MapFinder.Info>>()
+    /** Mappe interattive utilizzabili della wiki; su una wiki di serie si sa anche quali sono di questo gioco. */
+    suspend fun mapList(api: String, g: Game): List<MapFinder.Info> = withContext(Dispatchers.IO) {
+        val k = "$api|${g.id}"
+        mapLists[k] ?: MapFinder.find(wiki(api), titles(g), isOwn(api, g)).also { mapLists[k] = it }
+    }
+
+    private fun titles(g: Game) = listOfNotNull(data(g.id).value.titoloEn, g.titolo).distinct()
+    /** La wiki è dedicata a questo gioco? (false = copre una serie) */
+    private fun isOwn(api: String, g: Game): Boolean =
+        data(g.id).value.wikiVerificate.firstOrNull { it.api == api }?.propria ?: SourceFinder.isOwn(wiki(api).site().name, titles(g))
 
     private val articles = ConcurrentHashMap<String, WikiArticle>()
     suspend fun article(lang: String, title: String): WikiArticle? = withContext(Dispatchers.IO) {
@@ -197,22 +178,23 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
     suspend fun fileUrl(api: String, name: String): String? = withContext(Dispatchers.IO) { runCatching { wiki(api).fileUrl(name, 800) }.getOrNull() }
 
     // ---------- ricerca delle mappe in tutte le wiki ----------
-    data class WikiMaps(val api: String, val name: String, val maps: List<String>, val images: List<MediaWiki.WikiImage>)
+    data class WikiMaps(val api: String, val name: String, val maps: List<MapFinder.Info>, val images: List<MediaWiki.WikiImage>)
 
     /** Cerca altre wiki del gioco (Fandom, wiki.gg) e, in tutte, mappe interattive e immagini di mappa. */
     suspend fun searchMaps(g: Game): List<WikiMaps> = withContext(Dispatchers.IO) {
+        ensureSources(g, force = true)
         val d = data(g.id).value
-        val found = runCatching { WikiFinder.find(net, g.titolo, listOfNotNull(d.wikiApi) + d.wikiTrovate, max = 6) }.getOrDefault(emptyList())
-        val titles = listOfNotNull(d.titoloEn, g.titolo).distinct()
-        val apis = (listOfNotNull(d.wikiApi) + d.wikiTrovate + found.map { it.api } + seriesWikiApis(titles)).distinct()
-        val web = webWikis(titles)
-        update(g.id) { it.copy(wikiTrovate = apis, wikiApi = it.wikiApi ?: apis.firstOrNull(), wikiWeb = (it.wikiWeb + web).distinctBy { l -> l.url }) }
+        val apis = (listOfNotNull(d.wikiApi) + d.wikiTrovate).distinct()
         findMapSites(g)
         apis.mapNotNull { api ->
             val name = runCatching { wiki(api).site().name }.getOrNull() ?: return@mapNotNull null
-            val maps = runCatching { mapList(api) }.getOrDefault(emptyList())
-            val imgs = runCatching { wiki(api).mapImages(baseTitle(g.titolo).split(" ").firstOrNull { it.length >= 4 }.orEmpty()) }.getOrDefault(emptyList())
+            val maps = runCatching { mapList(api, g) }.getOrDefault(emptyList())
+            // su una wiki di serie si cercano le immagini di questo gioco e si scartano quelle che ne nominano un altro
+            val own = isOwn(api, g)
+            val id = GameIdentity(titles(g), name, api)
+            val imgs = (if (own) emptyList() else runCatching { wiki(api).mapImages(id.shortNames().firstOrNull() ?: g.titolo) }.getOrDefault(emptyList()))
                 .ifEmpty { runCatching { wiki(api).mapImages() }.getOrDefault(emptyList()) }
+                .filter { own || id.about(it.title.substringBeforeLast('.')).first != GameIdentity.About.OTHER }
             WikiMaps(api, name, maps, imgs.take(30))
         }
     }
@@ -224,8 +206,10 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
     suspend fun topics(api: String, g: Game, force: Boolean = false): List<GuideTopics.Found> = withContext(Dispatchers.IO) {
         val k = "$api|${g.id}"
         if (!force) topicCache[k]?.let { return@withContext it }
-        val titles = listOfNotNull(data(g.id).value.titoloEn, g.titolo).distinct()
-        GuideTopics.find(GuideTopics.allFor(wiki(api), titles), titles).also { topicCache[k] = it }
+        val t = titles(g)
+        val info = data(g.id).value.wikiVerificate.firstOrNull { it.api == api }
+        val own = isOwn(api, g)
+        GuideTopics.find(GuideTopics.allFor(wiki(api), t, own, info?.pagina), t, wiki(api).site().name, own, api).also { topicCache[k] = it }
     }
 
     private val catCache = ConcurrentHashMap<String, List<String>>()

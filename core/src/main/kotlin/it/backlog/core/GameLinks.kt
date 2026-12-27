@@ -25,8 +25,9 @@ class GameLinks(private val net: Net) {
         val fandomApis: List<String> = emptyList(),
     )
 
+    /** Interroga Wikidata; se dice "troppe richieste" non si aspetta: i codici dei giochi arrivano anche da Wikipedia. */
     private fun wd(params: String): JsonObject =
-        JSON.parseToJsonElement(net.getOrCache("https://www.wikidata.org/w/api.php?format=json&$params", MediaWiki.HEADERS)) as JsonObject
+        JSON.parseToJsonElement(net.getQuick("https://www.wikidata.org/w/api.php?format=json&$params", MediaWiki.HEADERS)) as JsonObject
 
     /** Scheda di un elemento da un indirizzo con cache (regge molto meglio i limiti di richieste di Wikidata). */
     private fun entity(id: String): JsonObject? = runCatching {
@@ -63,7 +64,7 @@ class GameLinks(private val net: Net) {
             wd("action=wbgetentities&ids=${ids.take(12).joinToString("|")}&props=claims|sitelinks|labels|aliases&languages=mul|en|it")
         }.getOrElse {
             // Wikidata limita le richieste: si leggono le prime schede dagli indirizzi con cache
-            JsonObject(mapOf("entities" to JsonObject(ids.take(4).mapNotNull { id -> entity(id)?.let { id to it } }.toMap())))
+            JsonObject(mapOf("entities" to JsonObject(ids.take(6).parallel(3) { id -> entity(id)?.let { id to it } }.filterNotNull().toMap())))
         }
         return pick(g, ents, ids.toList(), extraTitles)
     }
@@ -178,6 +179,19 @@ object Wikipedia {
     }
 
     fun search(net: Net, lang: String, title: String): String? = searchGames(net, lang, title).firstOrNull()?.title
+
+    /** La voce a cui Wikipedia stessa rimanda per questo titolo esatto, se parla di un videogioco. */
+    fun redirect(net: Net, lang: String, titles: List<String>): String? = titles.take(3).firstNotNullOfOrNull { t ->
+        runCatching {
+            val o = JSON.parseToJsonElement(net.getOrCache("https://$lang.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&redirects=1&prop=description|pageprops&titles=${NintendoEu.enc(t)}", MediaWiki.HEADERS)) as JsonObject
+            val p = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray)?.firstOrNull() as? JsonObject ?: return@runCatching null
+            if (p.containsKey("missing") || (p["pageprops"] as? JsonObject)?.containsKey("disambiguation") == true) return@runCatching null
+            val d = fold((p["description"] as? JsonPrimitive)?.content)
+            val game = d.contains("videogioc") || d.contains("video game") || d.contains("video gioc") || d.isEmpty() && baseTitle(t).contains(' ')
+            // la voce della serie ("Pokémon") non è quella del gioco
+            if (!game || d.startsWith("serie") || d.contains("game series") || d.contains("franchise")) null else (p["title"] as? JsonPrimitive)?.content
+        }.getOrNull()
+    }
 
     /** La voce più somigliante per tutti i titoli noti; mai quella di un gioco solo vicino ("Pokopia" per "Pokémon Scarlatto"). */
     fun best(net: Net, lang: String, titles: List<String>): String? =

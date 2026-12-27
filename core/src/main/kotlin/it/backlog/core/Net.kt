@@ -55,27 +55,42 @@ class Net(val client: OkHttpClient = defaultClient()) {
         }
     } catch (e: IOException) { null }
 
-    private fun exec(req: Request): String {
+    /** Come [getOrCache], ma se il sito dice "troppe richieste" rinuncia subito: per quando c'è un'altra strada. */
+    fun getQuick(url: String, headers: Map<String, String> = emptyMap()): String {
+        val rb = Request.Builder().url(url).header("User-Agent", BROWSER_UA)
+        headers.forEach { (k, v) -> rb.header(k, v) }
+        return exec(rb.build(), retries = 0)
+    }
+
+    private fun exec(req: Request, retries: Int = 3): String {
         // "Troppe richieste" (429) o servizio occupato (503): si riprova un paio di volte, aspettando quanto chiede il server
         var attempt = 0
+        val gate = gateOf(req.url.host)
         while (true) {
+            // se il sito ha chiesto di rallentare, aspettano tutte le richieste dirette lì (non solo quella rifiutata)
+            if (retries > 0) (gate.until - System.currentTimeMillis()).coerceAtMost(8000).takeIf { it > 0 }?.let { try { Thread.sleep(it) } catch (e: InterruptedException) { throw NetError(0, "interrotto") } }
+            try { gate.slots.acquire() } catch (e: InterruptedException) { throw NetError(0, "interrotto") }
             try {
                 client.newCall(req).execute().use { r ->
                     if (r.isSuccessful) return r.body?.string().orEmpty()
-                    if ((r.code == 429 || r.code == 503) && attempt < 3) {
-                        val wait = r.header("Retry-After")?.toLongOrNull()?.coerceIn(1, 20) ?: (2L shl attempt)
+                    if ((r.code == 429 || r.code == 503) && attempt < retries) {
+                        val wait = r.header("Retry-After")?.toLongOrNull()?.coerceIn(1, 8) ?: (2L shl attempt)
                         attempt++
-                        Thread.sleep(wait * 1000)
+                        gate.until = maxOf(gate.until, System.currentTimeMillis() + wait * 1000)
                         return@use null
                     }
                     throw NetError(r.code, "HTTP ${r.code} da ${req.url.host}")
                 } ?: continue
             } catch (e: NetError) { throw e } catch (e: InterruptedException) { throw NetError(0, "interrotto") } catch (e: IOException) {
                 throw NetError(0, "${req.url.host} non raggiungibile (${e.javaClass.simpleName})")
-            }
+            } finally { gate.slots.release() }
         }
     }
 
+    /** Traffico verso un gruppo di siti (tutte le wiki di fandom.com insieme): poche richieste alla volta e pause comuni. */
+    private class Gate { val slots = java.util.concurrent.Semaphore(6); @Volatile var until = 0L }
+    private val gates = java.util.concurrent.ConcurrentHashMap<String, Gate>()
+    private fun gateOf(host: String) = gates.getOrPut(host.split('.').takeLast(2).joinToString(".")) { Gate() }
 
     companion object {
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

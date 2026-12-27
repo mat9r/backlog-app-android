@@ -30,7 +30,8 @@ object WikiFinder {
 
     fun candidates(title: String, known: List<String> = emptyList()): List<String> {
         val s = slugs(title)
-        return (known + s.map { "https://$it.wiki.gg/api.php" } + s.map { MediaWiki.fandom(it) }).distinct()
+        // un nome alla volta su Fandom e su wiki.gg (che non usa trattini)
+        return (known + s.flatMap { listOfNotNull(MediaWiki.fandom(it), if ('-' in it) null else "https://$it.wiki.gg/api.php") }).distinct()
     }
 
     /** Il nome della wiki somiglia al gioco? (evita wiki omonime di altro) */

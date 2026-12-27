@@ -230,6 +230,13 @@ class MediaWiki(private val net: Net, val api: String) {
         return null
     }
 
+    /** Titolo vero di una pagina (seguendo i redirect) oppure null se non esiste. */
+    fun resolve(title: String): String? {
+        val o = call("action=query&redirects=1&titles=${NintendoEu.enc(title.replace(Regex("[|\\[\\]{}<>#]"), " "))}")
+        val p = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+        return if (p.containsKey("missing") || p.containsKey("invalid")) null else p.s("title")
+    }
+
     /** Un blocco di titoli di tutte le pagine (senza i redirect). -> (titoli, segnalibro per il blocco successivo o null) */
     fun allPages(cont: String?): Pair<List<String>, String?> {
         val o = call("action=query&list=allpages&apnamespace=0&apfilterredir=nonredirects&aplimit=500" + (cont?.let { "&apcontinue=" + NintendoEu.enc(it) } ?: ""))

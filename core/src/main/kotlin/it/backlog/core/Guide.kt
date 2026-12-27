@@ -8,6 +8,10 @@ data class GuideData(
     val wikiApi: String? = null,
     /** tutte le wiki trovate per il gioco (Fandom, wiki.gg…): wikiApi è quella in uso nella scheda Wiki */
     val wikiTrovate: List<String> = emptyList(),
+    /** wiki verificate dalla ricerca automatica: parlano davvero del gioco */
+    val wikiVerificate: List<WikiInfo> = emptyList(),
+    /** true se la wiki in uso l'ha scelta l'utente: la ricerca automatica non la cambia */
+    val wikiScelta: Boolean = false,
     val wikiTitle: String? = null,
     val wikipediaIt: String? = null,
     val wikipediaEn: String? = null,
@@ -39,6 +43,10 @@ data class GuideData(
     /** diario di gioco: note veloci, anche con foto */
     val diario: List<VoceDiario> = emptyList(),
 )
+
+/** Una wiki verificata. [propria]: dedicata a questo gioco, altrimenti copre tutta una serie. [pagina]: la pagina del gioco. */
+@Serializable
+data class WikiInfo(val api: String, val nome: String, val propria: Boolean, val pagina: String? = null)
 
 /** Una sessione di gioco: inizio e fine (millisecondi), minuti effettivi (senza le pause) e una nota facoltativa. */
 @Serializable

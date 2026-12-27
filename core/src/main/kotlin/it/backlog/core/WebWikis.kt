@@ -37,7 +37,7 @@ object WebWikis {
         "luigi" to "https://www.mariowiki.com/Main_Page", "yoshi" to "https://www.mariowiki.com/Main_Page", "wario" to "https://www.mariowiki.com/Main_Page",
         "hollow knight" to "https://hollowknight.wiki/", "silksong" to "https://silksong.wiki/",
         "baldur s gate 3" to "https://bg3.wiki/", "factorio" to "https://wiki.factorio.com/", "balatro" to "https://balatrowiki.org/",
-        "undertale" to "https://undertale.wiki/", "celeste" to "https://celeste.ink/", "fallout" to "https://fallout.wiki/",
+        "undertale" to "https://undertale.wiki/", "fallout" to "https://fallout.wiki/",
         "elder scrolls" to "https://en.uesp.net/wiki/Main_Page", "skyrim" to "https://en.uesp.net/wiki/Main_Page",
         "persona" to "https://megatenwiki.com/wiki/Main_Page", "shin megami tensei" to "https://megatenwiki.com/wiki/Main_Page", "metaphor refantazio" to "https://megatenwiki.com/wiki/Main_Page",
         "animal crossing" to "https://nookipedia.com/wiki/Main_Page",

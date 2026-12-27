@@ -147,7 +147,17 @@ object GuideTopics {
 
     /** Wiki di serie: solo categorie di questo gioco, oppure quelle generali con il nome esatto, segnate come "di tutta la wiki". */
     private fun findInSeries(cats: List<Pair<String, Int>>, id: GameIdentity): List<Found> {
-        val about = cats.associate { it.first to id.about(it.first) }
+        val about = cats.associate { it.first to id.about(it.first) }.toMutableMap()
+        // sigle ambigue: se la wiki usa "MHWilds", allora "MHW" è un altro gioco (World)
+        fun acr(c: String) = c.trim().split(" ").first().takeIf { looksAcronym(it) && c.trim().contains(' ') }
+        val acrs = about.filter { it.value.first == GameIdentity.About.THIS }.keys.mapNotNull(::acr).distinct()
+        acrs.maxByOrNull { it.length }?.let { long ->
+            for (c in about.keys.toList()) acr(c)?.let { a -> if (a.length + 1 < long.length && long.startsWith(a, true)) about[c] = GameIdentity.About.OTHER to 0 }
+        }
+        // la categoria che porta il nome del gioco raccoglie le sue pagine: "Hades II" sulla Hades Wiki
+        val whole = id.titles.map { GameIdentity.tokens(it) }
+        val game = cats.filter { it.second >= 5 && GameIdentity.tokens(it.first).let { t -> t.isNotEmpty() && t in whole } }.maxByOrNull { it.second }
+            ?.let { Found(Topic("gioco", "Tutte le pagine del gioco", "🎮", emptyList()), it.first, it.second, emptyList()) }
         val names = id.titles.flatMap { GameIdentity.tokens(it) }.toSet() + id.titles.flatMap { fold(it).split(" ") }
         val used = HashSet<String>()
         return TOPICS.mapNotNull { topic ->
@@ -160,7 +170,7 @@ object GuideTopics {
             val best = sorted.firstOrNull()?.first ?: return@mapNotNull null
             used += best.first
             Found(topic, best.first, best.second, sorted.drop(1).map { it.first }.take(6), ofSeries = mine.isEmpty())
-        }
+        } + listOfNotNull(game)
     }
 
     /** Le categorie più ricche di una wiki dedicata al gioco che non rientrano negli argomenti soliti (es. "Jokers" di Balatro). */
@@ -170,12 +180,12 @@ object GuideTopics {
             .distinctBy { it.first }.sortedByDescending { it.second }.take(max)
             .map { Found(Topic("extra:" + it.first, it.first, "📁", emptyList()), it.first, it.second, emptyList()) }
     }
-    private val NOT_GUIDE = Regex("(?i)wiki|blog|polic|copyright|licen|public domain|fair use|communit|content|pages|help|script|error|module|browse|version|update|patch|developer|publisher|people|staff|cast|merch|music|soundtrack|quotes|dialogue|history|real|transclu|notice|season|copy|semantic|property|date|stock|unused|missing|incomplete|out ?dated|work in progress|protected|accounts|admin")
+    private val NOT_GUIDE = Regex("(?i)wiki|blog|polic|copyright|licen|public domain|fair use|communit|content|pages|help|script|error|module|browse|version|update|patch|developer|publisher|people|staff|cast|merch|music|soundtrack|quotes|dialogue|history|real|transclu|notice|season|copy|semantic|property|date|stock|icon|self|random|introduced|rarity|platform|portrait|picture|stills|infographic|screens|spotlight|release|generated|license|permission|fairuse|\\d|unused|missing|incomplete|out ?dated|work in progress|protected|accounts|admin")
 
     /** Nomi di categoria probabili per questo gioco: "Bosses in Echoes of Wisdom", "Bayonetta 3 Weapons", "Items (RF5)"… */
     fun guesses(id: GameIdentity, gamePage: String?): List<String> {
         val names = (id.shortNames() + listOfNotNull(gamePage?.replace(Regex("\\s*\\(.*?\\)"), "")) + id.titles.take(1)).distinct().take(4)
-        val out = LinkedHashSet<String>()
+        val out = LinkedHashSet<String>(id.titles + names)
         for (t in TOPICS) for (w in t.words.take(2).filter { it[0] in 'a'..'z' }) {
             val up = w.replaceFirstChar { it.uppercase() }
             out += up

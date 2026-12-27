@@ -73,7 +73,7 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
     } ?: 0.0
 
     companion object {
-        private val STOP = setOf("the", "of", "a", "and", "in", "to", "il", "la", "lo", "di", "del", "della", "e", "edition", "deluxe", "definitive", "complete", "remastered", "remake", "hd", "game", "video", "nintendo", "switch")
+        private val STOP = setOf("the", "of", "a", "and", "in", "to", "il", "la", "lo", "di", "del", "della", "e", "edition", "deluxe", "definitive", "complete", "remastered", "remaster", "remake", "hd", "game", "video", "nintendo", "switch")
         private val ROMAN = Regex("(?i)(ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi)")
         private val ROMANS = listOf("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi")
         private val QUALIFIER = Regex("\\(.+\\)|(?i) (in|from) ")

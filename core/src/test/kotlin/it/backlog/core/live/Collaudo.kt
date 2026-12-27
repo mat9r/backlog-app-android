@@ -21,22 +21,26 @@ class Collaudo {
     @Test fun tutti() {
         if (System.getenv("COLLAUDO") != "1") return
         val codes = ConcurrentHashMap<String, Int>()
+        val sites = ConcurrentHashMap<String, LongArray>()
         // conta le risposte rifiutate per sito: spiega i risultati mancanti
         val net = Net(Net.defaultClient().newBuilder().addInterceptor { c ->
             val q = c.request()
-            try { c.proceed(q).also { r -> if (r.code >= 400) codes.merge("${q.url.host} ${r.code}", 1, Int::plus) } }
+            val t = System.nanoTime()
+            System.getenv("REGISTRO")?.let { f -> synchronized(codes) { File(f).appendText("${System.currentTimeMillis() % 1000000} > ${q.url.host} ${q.url.query.orEmpty().take(140)}\n") } }
+            try { c.proceed(q).also { r -> sites.merge(q.url.host, longArrayOf(1, (System.nanoTime() - t) / 1000000)) { a, b -> longArrayOf(a[0] + b[0], a[1] + b[1]) }; if (r.code >= 400) codes.merge("${q.url.host} ${r.code}", 1, Int::plus) } }
             catch (e: java.io.IOException) { codes.merge("${q.url.host} ${e.javaClass.simpleName}", 1, Int::plus); throw e }
         }.build())
         val shard = System.getenv("PARTE")?.toIntOrNull() ?: 0
         val shards = System.getenv("PARTI")?.toIntOrNull() ?: 1
-        val games = javaClass.getResource("/giochi.txt")!!.readText().lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // GIOCHI="A|B" prova solo quelli (per ricontrollare in fretta una correzione)
+        val games = (System.getenv("GIOCHI")?.takeIf { it.isNotBlank() }?.split("|") ?: javaClass.getResource("/giochi.txt")!!.readText().lines()).map { it.trim() }.filter { it.isNotEmpty() }
             .filterIndexed { i, _ -> i % shards == shard }
-        val ex = Executors.newFixedThreadPool(4)
+        val ex = Executors.newFixedThreadPool(2)
         val res = games.map { t -> ex.submit(Callable { runCatching { report(net, t) }.getOrElse { "## $t\n!! ERRORE $it" } }) }.map { it.get() }
         ex.shutdown()
         val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! ERRORE", "!! RETE")
         val sum = "Giochi: ${games.size}\n" + bad.joinToString("\n") { b -> "$b: ${res.count { r -> r.contains(b) }}" }
-        File("build/collaudo.txt").apply { parentFile.mkdirs() }.writeText(sum + "\n\n" + res.joinToString("\n") + "\nRIFIUTI " + codes.entries.filter { it.value > 1 }.sortedByDescending { it.value }.take(12))
+        File("build/collaudo.txt").apply { parentFile.mkdirs() }.writeText(sum + "\n\n" + res.joinToString("\n") + "\nRIFIUTI " + codes.entries.filter { it.value > 1 }.sortedByDescending { it.value }.take(12) + "\nRICHIESTE " + sites.values.sumOf { it[0] } + " " + sites.entries.sortedByDescending { it.value[1] }.take(12).map { "${it.key} n=${it.value[0]} ms=${it.value[1]}" })
         println(sum)
     }
 
@@ -57,7 +61,12 @@ class Collaudo {
         f.exceptionOrNull()?.let { appendLine("!! ERRORE categorie $it") }
         val l = f.getOrDefault(emptyList())
         if (l.size < 3) appendLine("!! SENZA ARGOMENTI (${l.size})")
-        else if (!w0.own && l.none { !it.ofSeries }) appendLine("!! SOLO SERIE")
+        else if (!w0.own && l.none { !it.ofSeries }) {
+            appendLine("!! SOLO SERIE")
+            // cosa offre la wiki per questo gioco: serve a capire come chiama le sue categorie
+            appendLine("  categorie: " + runCatching { get(w0.api).searchCategories(s.titles.last(), 25) }.getOrDefault(emptyList()).map { it.first })
+            w0.page?.let { p -> appendLine("  categorie della pagina: " + runCatching { get(w0.api).categoriesOf(listOf(p)).values.firstOrNull() }.getOrNull()) }
+        }
         appendLine("  temi: " + l.joinToString("; ") { "${it.topic.key}=${it.category}(${it.size})${if (it.ofSeries) "*" else ""}" })
         val t2 = System.currentTimeMillis()
         for (wk in s.wikis.take(3)) {

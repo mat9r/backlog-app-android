@@ -66,6 +66,7 @@ import it.backlog.app.data.GuideRepo
 import it.backlog.core.CheckItem
 import it.backlog.core.Game
 import it.backlog.core.GuideData
+import it.backlog.core.MapFinder
 import it.backlog.core.MediaWiki
 import it.backlog.core.NintendoEu
 import it.backlog.core.SteamAchievements
@@ -276,7 +277,7 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
                             host.endsWith(".fandom.com") -> host.removeSuffix(".fandom.com") + " · Fandom"
                             else -> host
                         }
-                        androidx.compose.material3.FilterChip(a == api, { scope.launch { guide.update(g.id) { it.copy(wikiApi = a, wikiTitle = if (a == it.wikiApi) it.wikiTitle else null) } } }, label = { Text(label) })
+                        androidx.compose.material3.FilterChip(a == api, { scope.launch { guide.update(g.id) { it.copy(wikiApi = a, wikiScelta = true, wikiTitle = if (a == it.wikiApi) it.wikiTitle else it.wikiVerificate.firstOrNull { w -> w.api == a }?.pagina) } } }, label = { Text(label) })
                     }
                 }
             }
@@ -332,15 +333,16 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
     val api = data.wikiApi
     // mappe interattive di tutte le wiki trovate per il gioco: api -> (nome della wiki, mappe) ; null = in caricamento
     val apis = (listOfNotNull(api) + data.wikiTrovate).distinct()
-    var byWiki by remember(apis) { mutableStateOf<Map<String, Pair<String, List<String>>>?>(null) }
+    var byWiki by remember(apis) { mutableStateOf<Map<String, Pair<String, List<MapFinder.Info>>>?>(null) }
     var failed by remember(apis) { mutableStateOf(false) }
+    var otherMaps by remember(apis) { mutableStateOf(false) }
     LaunchedEffect(apis) {
         if (apis.isEmpty()) { byWiki = emptyMap(); return@LaunchedEffect }
-        val res = LinkedHashMap<String, Pair<String, List<String>>>()
+        val res = LinkedHashMap<String, Pair<String, List<MapFinder.Info>>>()
         var anyOk = false
         for (a in apis) {
             val name = guide.siteName(a) ?: continue
-            val r = runCatching { guide.mapList(a) }
+            val r = runCatching { guide.mapList(a, g) }
             if (r.isSuccess) anyOk = true
             res[a] = name to r.getOrDefault(emptyList())
         }
@@ -415,9 +417,16 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
                 val (name, list) = pair
                 if (list.isEmpty()) return@forEach
                 item(key = "wh$a") { Text(name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp)) }
-                items(list, key = { "wm$a|$it" }) { t ->
+                val mine = list.filter { it.ofGame || data.trovati[it.title] != null }
+                val others = list - mine.toSet()
+                items(if (otherMaps) mine + others else mine, key = { "wm$a|${it.title}" }) { m ->
+                    val t = m.title
                     val n = data.trovati[t].orEmpty().size
-                    PageRow(t.substringAfterLast(':').substringAfterLast('/'), if (n > 0) "$n segnaposti trovati" else "Mappa interattiva") { onMap(a, t) }
+                    val sub = if (n > 0) "$n di ${m.markers} segnaposti trovati" else "${m.markers} segnaposti"
+                    PageRow(t.substringAfterLast(':').substringAfterLast('/'), if (m in others) "$sub · forse di un altro gioco" else sub) { onMap(a, t) }
+                }
+                if (others.isNotEmpty()) item(key = "wo$a") {
+                    TextButton({ otherMaps = !otherMaps }) { Text(if (otherMaps) "Nascondi le mappe degli altri giochi della serie" else "Altre ${others.size} mappe della serie, forse di altri giochi") }
                 }
             }
         }
@@ -892,22 +901,31 @@ private fun ExploreTab(g: Game, data: GuideData, searching: Boolean, onCategory:
             failed -> item { Hint("Non riesco a leggere le categorie della wiki: controlla la connessione.") }
             t == null -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Hint("Leggo gli argomenti della wiki…") } }
             t.isEmpty() -> item { Hint("Non ho riconosciuto argomenti tra le categorie di questa wiki: prova \"Tutte le categorie\" qui sotto.") }
-            else -> items(t.chunked(2)) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { f ->
-                        val done = data.checklist.filter { it.gruppo == f.category }
-                        SectionCard(Modifier.weight(1f).clickable { onCategory(api, f.category) }) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(f.topic.emoji, fontSize = 26.sp)
-                                Text(f.topic.label, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2)
-                                Text("${f.size} pagine", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (done.isNotEmpty()) Text("✓ ${done.count { it.fatto }}/${done.size} in checklist", fontSize = 12.sp, color = LocalPalette.current.done.fg)
-                                if (f.category != f.topic.label) Text(f.category, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else -> {
+                val (series, mine) = t.partition { it.ofSeries }
+                fun rows(l: List<GuideTopics.Found>) = items(l.chunked(2)) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { f ->
+                            val done = data.checklist.filter { it.gruppo == f.category }
+                            SectionCard(Modifier.weight(1f).clickable { onCategory(api, f.category) }) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(f.topic.emoji, fontSize = 26.sp)
+                                    Text(f.topic.label, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2)
+                                    Text("${f.size} pagine", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (done.isNotEmpty()) Text("✓ ${done.count { it.fatto }}/${done.size} in checklist", fontSize = 12.sp, color = LocalPalette.current.done.fg)
+                                    if (f.category != f.topic.label) Text(f.category, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
+                rows(mine)
+                if (series.isNotEmpty()) item {
+                    Text(if (mine.isEmpty()) "Dalla wiki" else "Di tutta la wiki", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                    Hint("Questa wiki copre più giochi: qui dentro ci sono anche pagine degli altri titoli della serie.")
+                }
+                rows(series)
             }
         }
         val alts = t.orEmpty().flatMap { f -> f.alternatives.take(3).map { it.first } }.distinct()

@@ -624,7 +624,6 @@ private fun ProgressTab(g: Game, data: GuideData, onPage: (String, String) -> Un
             }
         }
         if (data.wikiApi != null) item { Hint("Puoi importare intere liste dalla wiki (tutti i boss, i collezionabili…) dalla scheda Esplora.") }
-        }
         val mapsFound = data.trovati.filterValues { it.isNotEmpty() }
         if (mapsFound.isNotEmpty()) item {
             Text("Trovati sulle mappe: " + mapsFound.entries.joinToString(" · ") { (k, v) -> "${k.substringAfter(':')} ${v.size}" }, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))

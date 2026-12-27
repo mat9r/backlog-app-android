@@ -48,6 +48,15 @@ class GameIdentityTest {
     }
 }
 
+class TitoloDellaPaginaTest {
+    @Test fun pokemonSuBulbapedia() {
+        val cats = listOf("Scarlet and Violet locations" to 120, "Scarlet and Violet walkthrough" to 40, "Sword and Shield locations" to 100, "Scarlet ex cards" to 30)
+        val f = GuideTopics.find(cats, listOf("Pokémon Scarlet", "Pokémon Scarlatto"), "Bulbapedia", own = false, gamePage = "Pokémon Scarlet and Violet").associateBy { it.topic.key }
+        assertEquals("Scarlet and Violet locations", f["luoghi"]!!.category); assertEquals("Scarlet and Violet walkthrough", f["guida"]!!.category)
+        assertTrue(f.values.none { it.ofSeries })
+    }
+}
+
 class WithSourcesTest {
     private val good = SourceFinder.Checked("https://witcher.fandom.com/api.php", "Witcher Wiki", false, "The Witcher 3", 100, 90)
     private fun src(wikis: List<SourceFinder.Checked>, reached: Boolean = true) = SourceFinder.Sources(null, listOf("The Witcher 3"), null, "The Witcher 3", wikis, reached)

@@ -1,0 +1,22 @@
+name: Controllo compilazione
+
+# Compila l'app dai rami di lavoro, senza creare né pubblicare l'APK.
+on:
+  push:
+    branches: [controllo]
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :core:test :app:compileReleaseKotlin --no-daemon -q

@@ -70,7 +70,7 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
         val top = ok.take(3).parallel(3) { c ->
             if (c.own) return@parallel c
             val w = wiki(c.api)
-            val n = runCatching { GuideTopics.find(GuideTopics.allFor(w, titles, false, c.page), titles, c.name, false, c.api).count { !it.ofSeries } }.getOrDefault(0)
+            val n = runCatching { GuideTopics.find(GuideTopics.allFor(w, titles, false, c.page), titles, c.name, false, c.api, c.page).count { !it.ofSeries } }.getOrDefault(0)
             c.copy(specific = n, score = c.score + n * 5)
         }
         // una wiki che non c'entra né per nome né per contenuto (es. una raccolta di loghi) non serve

@@ -57,7 +57,7 @@ class Collaudo {
         s.wikis.forEach { appendLine("  wiki ${it.score} ${if (it.own) "SUA" else "serie"} ${it.api} «${it.name}» art=${it.articles} propri=${it.specific} pagina=${it.page}") }
         val w0 = s.wikis.firstOrNull() ?: run { appendLine("!! SENZA WIKI"); return@buildString }
         val t1 = System.currentTimeMillis()
-        val f = runCatching { GuideTopics.find(GuideTopics.allFor(get(w0.api), s.titles, w0.own, w0.page), s.titles, w0.name, w0.own, w0.api) }
+        val f = runCatching { GuideTopics.find(GuideTopics.allFor(get(w0.api), s.titles, w0.own, w0.page), s.titles, w0.name, w0.own, w0.api, w0.page) }
         f.exceptionOrNull()?.let { appendLine("!! ERRORE categorie $it") }
         val l = f.getOrDefault(emptyList())
         if (l.size < 3) appendLine("!! SENZA ARGOMENTI (${l.size})")

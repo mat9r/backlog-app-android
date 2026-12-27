@@ -10,6 +10,7 @@ object GuideTopics {
     data class Found(val topic: Topic, val category: String, val size: Int, val alternatives: List<Pair<String, Int>>, val ofSeries: Boolean = false)
 
     val TOPICS = listOf(
+        Topic("guida", "Soluzione e guide", "🧭", listOf("walkthroughs", "walkthrough", "guides", "guide", "soluzione")),
         Topic("boss", "Boss", "👑", listOf("boss", "bosses", "boss fights", "boss battles", "jefes")),
         Topic("mostri", "Mostri e nemici", "🐉", listOf("monsters", "monster", "enemies", "enemy", "creatures", "mostri", "nemici", "monsties", "bestiary", "large monsters", "small monsters")),
         Topic("armi", "Armi", "⚔️", listOf("weapons", "weapon", "armi")),
@@ -138,6 +139,9 @@ object GuideTopics {
         return Kind.Generic
     }
 
+    /** Anche il titolo della pagina del gioco è un suo nome: "Pokémon Scarlet and Violet" per "Pokémon Scarlatto". */
+    fun withPage(titles: List<String>, page: String?) = (titles + listOfNotNull(page?.replace(Regex("\\s*\\(.*?\\)"), ""))).distinct()
+
     /** Quanto è adatta una categoria: il nome esatto ("Weapons") vince su quelli con un aggettivo ("4-Star Weapons"). */
     private fun rank(score: Int, size: Int) = when {
         score >= 3 && size >= 5 -> 6
@@ -198,9 +202,9 @@ object GuideTopics {
      * @param own la wiki è dedicata a questo gioco; se copre una serie si usano solo le categorie di questo gioco e,
      * in mancanza, quelle generali, segnate con [Found.ofSeries].
      */
-    fun find(categories: List<Pair<String, Int>>, titles: List<String>, siteName: String = "", own: Boolean = true, api: String = ""): List<Found> {
+    fun find(categories: List<Pair<String, Int>>, titles: List<String>, siteName: String = "", own: Boolean = true, api: String = "", gamePage: String? = null): List<Found> {
         val cats = categories.filter { it.second > 0 }.distinctBy { it.first }
-        if (!own) return findInSeries(cats, GameIdentity(titles, siteName, api))
+        if (!own) return findInSeries(cats, GameIdentity(withPage(titles, gamePage), siteName, api))
         val weights = gameWeights(titles)
         val tokens = weights.keys
         val kinds = cats.associate { it.first to kind(it.first, titles, weights) }.toMutableMap()
@@ -236,7 +240,7 @@ object GuideTopics {
 /** Categorie da esaminare: l'elenco generale della wiki più quelle che nominano il gioco (cercate per titolo e sigla). */
 fun GuideTopics.allFor(w: MediaWiki, titles: List<String>, own: Boolean = true, gamePage: String? = null): List<Pair<String, Int>> {
     // le categorie dai nomi più probabili si chiedono per nome: l'elenco generale è alfabetico e nelle wiki grandi si ferma prima
-    val id = GameIdentity(titles, runCatching { w.site().name }.getOrDefault(""), w.api)
+    val id = GameIdentity(if (own) titles else withPage(titles, gamePage), runCatching { w.site().name }.getOrDefault(""), w.api)
     val guessed = if (own) TOPICS.flatMap { t -> t.words.map { it.replaceFirstChar(Char::uppercase) } } else guesses(id, gamePage)
     val parts = guessed.chunked(50).parallel(4) { w.categorySizes(it) }
     val direct = parts.filterNotNull().flatten()

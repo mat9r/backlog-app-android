@@ -209,7 +209,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         val t = titles(g)
         val info = data(g.id).value.wikiVerificate.firstOrNull { it.api == api }
         val own = isOwn(api, g)
-        GuideTopics.find(GuideTopics.allFor(wiki(api), t, own, info?.pagina), t, wiki(api).site().name, own, api).also { topicCache[k] = it }
+        GuideTopics.find(GuideTopics.allFor(wiki(api), t, own, info?.pagina), t, wiki(api).site().name, own, api, info?.pagina).also { topicCache[k] = it }
     }
 
     private val catCache = ConcurrentHashMap<String, List<String>>()

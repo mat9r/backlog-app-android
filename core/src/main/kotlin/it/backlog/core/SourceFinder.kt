@@ -5,11 +5,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** Esegue [f] su tutti gli elementi in parallelo; gli errori diventano null. */
-internal fun <A, B : Any> List<A>.parallel(threads: Int = 6, f: (A) -> B?): List<B?> {
+internal fun <A, B : Any> List<A>.parallel(threads: Int = 6, seconds: Long = 90, f: (A) -> B?): List<B?> {
     if (isEmpty()) return emptyList()
     val ex = Executors.newFixedThreadPool(minOf(threads, size))
     try {
-        return map { a -> ex.submit(Callable { runCatching { f(a) }.getOrNull() }) }.map { runCatching { it.get(90, TimeUnit.SECONDS) }.getOrNull() }
+        return map { a -> ex.submit(Callable { runCatching { f(a) }.getOrNull() }) }.map { runCatching { it.get(seconds, TimeUnit.SECONDS) }.getOrNull() }
     } finally { ex.shutdownNow() }
 }
 
@@ -54,7 +54,7 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
     /** Tutte le wiki candidate (Wikidata, wiki di serie, indirizzi probabili), verificate e in ordine di utilità. */
     fun wikis(titles: List<String>, links: GameLinks.Links?, extraApis: List<String> = emptyList()): List<Checked> {
         val fromWd = links?.fandomApis.orEmpty() + listOfNotNull(links?.fandomApi)
-        val series = titles.flatMap { WebWikis.seriesWikis(it) }.distinct().parallel { MediaWiki.discover(net, it)?.api }.filterNotNull()
+        val series = titles.flatMap { WebWikis.seriesWikis(it) }.distinct().parallel(6, 12) { MediaWiki.discover(net, it)?.api }.filterNotNull()
         val trusted = (fromWd + series).toSet()
         fun checkAll(l: List<String>) = l.distinct().parallel(6) { api ->
             try { check(api, titles, api in trusted, if (links != null && api == links.fandomApi) links.fandomTitle else null) }

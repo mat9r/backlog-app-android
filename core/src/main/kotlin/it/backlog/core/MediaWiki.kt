@@ -230,6 +230,18 @@ class MediaWiki(private val net: Net, val api: String) {
         return null
     }
 
+    /** Quali di questi titoli (al massimo 50) sono pagine della wiki, scritti come nella richiesta. Le maiuscole non contano. */
+    fun existing(titles: List<String>): List<String> {
+        // le mappe a volte scrivono il titolo tutto maiuscolo: si prova anche con le sole iniziali
+        val forms = titles.flatMap { t -> listOf(t, t.split(" ").joinToString(" ") { it.lowercase().replaceFirstChar(Char::uppercase) }).distinct().map { f -> f to t } }
+        return forms.chunked(50).flatMap { part ->
+            val o = call("action=query&titles=${NintendoEu.enc(part.joinToString("|") { it.first.replace(Regex("[|\\[\\]{}<>#]"), " ") })}")
+            val found = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .filter { !it.containsKey("missing") && !it.containsKey("invalid") }.mapNotNull { it.s("title") }.map { fold(it) }.toSet()
+            part.filter { fold(it.first) in found }.map { it.second }
+        }.distinct()
+    }
+
     /** Titolo vero di una pagina (seguendo i redirect) oppure null se non esiste. */
     fun resolve(title: String): String? {
         val o = call("action=query&redirects=1&titles=${NintendoEu.enc(title.replace(Regex("[|\\[\\]{}<>#]"), " "))}")
@@ -387,7 +399,10 @@ class MediaWiki(private val net: Net, val api: String) {
             for (a in apiCandidates(url)) {
                 tried += a
                 val w = MediaWiki(net, a)
-                if (runCatching { w.site() }.isSuccess) return w
+                val r = runCatching { w.site() }
+                if (r.isSuccess) return w
+                // il sito non risponde proprio: inutile provare gli altri indirizzi
+                (r.exceptionOrNull() as? NetError)?.let { if (it.code == 0 || it.code >= 520) return null }
             }
             // ogni pagina MediaWiki dice dove sta la sua API (link "EditURI" o configurazione wgScriptPath)
             val page = runCatching { net.get(url.trim().let { if (it.startsWith("http")) it else "https://$it" }) }.getOrNull() ?: return null

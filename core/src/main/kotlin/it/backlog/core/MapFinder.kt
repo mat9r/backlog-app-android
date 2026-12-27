@@ -9,7 +9,11 @@ object MapFinder {
 
     fun find(w: MediaWiki, titles: List<String>, own: Boolean): List<Info> {
         val id = GameIdentity(titles, runCatching { w.site().name }.getOrDefault(""), w.api)
-        val verdict = w.maps().associateWith { t -> if (own) GameIdentity.About.THIS else id.about(t.substringAfter(':')).first }
+        val all = w.maps()
+        val others = if (own) OtherGames.on(w, all.map { it.substringAfter(':') }, titles) else null
+        val verdict = all.associateWith { t ->
+            when { others == null -> id.about(t.substringAfter(':')).first; others.owns(t.substringAfter(':')) -> GameIdentity.About.OTHER; else -> GameIdentity.About.THIS }
+        }
         // prima quelle che nominano il gioco; quelle di un altro gioco non si scaricano nemmeno
         val names = verdict.filter { it.value != GameIdentity.About.OTHER }.keys.sortedBy { verdict[it] != GameIdentity.About.THIS }.take(75)
         if (names.isEmpty()) return emptyList()

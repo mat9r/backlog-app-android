@@ -48,6 +48,26 @@ class GameIdentityTest {
     }
 }
 
+class NomiBreviTest {
+    @Test fun sigleENumeri() {
+        assertEquals(listOf("GTA V"), GameIdentity.shortForms("Grand Theft Auto V"))
+        assertEquals(listOf("The Witcher 3"), GameIdentity.shortForms("The Witcher 3: Wild Hunt"))
+        assertEquals(emptyList(), GameIdentity.shortForms("Hollow Knight: Silksong"))
+        assertEquals(emptyList(), GameIdentity.shortForms("Elden Ring"))
+        val gta = GameIdentity(listOf("Grand Theft Auto V"), "GTA Wiki", "https://gta.fandom.com/api.php")
+        assertTrue(gta.isThis("Characters in GTA V")); assertTrue(!gta.isThis("Characters in GTA IV")); assertTrue(gta.overlap() > 0)
+        assertTrue(!gta.isThis("Characters in GTA San Andreas"))
+        val w = GameIdentity(listOf("The Witcher 3: Wild Hunt"), "Witcher Wiki", "https://witcher.fandom.com/api.php")
+        assertTrue(w.isThis("The Witcher 3 locations")); assertTrue(!w.isThis("The Witcher 2 locations"))
+    }
+    @Test fun altriGiochiSullaStessaWiki() {
+        val c = OtherGames.candidates(listOf("ELDEN RING NIGHTREIGN Limveld", "Elden Ring bosses", "Elden Ring (Game Ver. 1.00)", "Lands Between"), listOf("Elden Ring"))
+        assertEquals(setOf("elden ring nightreign", "elden ring nightreign limveld"), c.keys)
+        val o = OtherGames(setOf("elden ring nightreign"))
+        assertTrue(o.owns("ELDEN RING NIGHTREIGN Sites of Grace")); assertTrue(!o.owns("Elden Ring bosses"))
+    }
+}
+
 class TitoloDellaPaginaTest {
     @Test fun pokemonSuBulbapedia() {
         val cats = listOf("Scarlet and Violet locations" to 120, "Scarlet and Violet walkthrough" to 40, "Sword and Shield locations" to 100, "Scarlet ex cards" to 30)

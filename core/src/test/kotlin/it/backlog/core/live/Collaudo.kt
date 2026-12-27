@@ -38,9 +38,9 @@ class Collaudo {
         val ex = Executors.newFixedThreadPool(2)
         val res = games.map { t -> ex.submit(Callable { runCatching { report(net, t) }.getOrElse { "## $t\n!! ERRORE $it" } }) }.map { it.get() }
         ex.shutdown()
-        val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! ERRORE", "!! RETE")
+        val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! QUASI", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! ERRORE", "!! RETE")
         val sum = "Giochi: ${games.size}\n" + bad.joinToString("\n") { b -> "$b: ${res.count { r -> r.contains(b) }}" }
-        File("build/collaudo.txt").apply { parentFile.mkdirs() }.writeText(sum + "\n\n" + res.joinToString("\n") + "\nRIFIUTI " + codes.entries.filter { it.value > 1 }.sortedByDescending { it.value }.take(12) + "\nRICHIESTE " + sites.values.sumOf { it[0] } + " " + sites.entries.sortedByDescending { it.value[1] }.take(12).map { "${it.key} n=${it.value[0]} ms=${it.value[1]}" })
+        File("build/collaudo.txt").apply { parentFile.mkdirs() }.writeText(sum + "\n\n" + res.joinToString("\n") + "\nRIFIUTI " + codes.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(30) + "\nRICHIESTE " + sites.values.sumOf { it[0] } + " " + sites.entries.sortedByDescending { it.value[1] }.take(12).map { "${it.key} n=${it.value[0]} ms=${it.value[1]}" })
         println(sum)
     }
 
@@ -61,8 +61,8 @@ class Collaudo {
         f.exceptionOrNull()?.let { appendLine("!! ERRORE categorie $it") }
         val l = f.getOrDefault(emptyList())
         if (l.size < 3) appendLine("!! SENZA ARGOMENTI (${l.size})")
-        else if (!w0.own && l.none { !it.ofSeries }) {
-            appendLine("!! SOLO SERIE")
+        else if (!w0.own && l.count { !it.ofSeries } <= 1) {
+            appendLine(if (l.none { !it.ofSeries }) "!! SOLO SERIE" else "!! QUASI SOLO SERIE")
             // cosa offre la wiki per questo gioco: serve a capire come chiama le sue categorie
             appendLine("  categorie: " + runCatching { get(w0.api).searchCategories(s.titles.last(), 25) }.getOrDefault(emptyList()).map { it.first })
             w0.page?.let { p -> appendLine("  categorie della pagina: " + runCatching { get(w0.api).categoriesOf(listOf(p)).values.firstOrNull() }.getOrNull()) }

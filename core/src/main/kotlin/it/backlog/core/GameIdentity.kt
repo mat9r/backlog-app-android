@@ -12,7 +12,7 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
 
     private class Title(val all: Set<String>, val nums: Set<String>, val dist: Set<String>, val subs: List<Set<String>>)
 
-    val titles = titles.filter { it.isNotBlank() }
+    val titles = titles.filter { it.isNotBlank() }.let { l -> (l + l.flatMap(::shortForms)).distinct() }
     private val parsed = this.titles.map { t ->
         val all = tokens(t)
         val parts = t.split(Regex("[:–—]| - "))
@@ -78,6 +78,19 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
         private val ROMANS = listOf("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi")
         private val QUALIFIER = Regex("\\(.+\\)|(?i) (in|from) ")
         private fun isNum(s: String) = s.all(Char::isDigit)
+
+        /**
+         * Come le wiki abbreviano i titoli con il numero: "The Witcher 3: Wild Hunt" -> "The Witcher 3",
+         * "Grand Theft Auto V" -> "GTA V". Senza numero no: "Hollow Knight" è un altro gioco rispetto a Silksong.
+         */
+        fun shortForms(title: String): List<String> {
+            val head = title.split(Regex("[:–—]| - "))[0].trim()
+            val ws = head.split(" ").filter { it.isNotBlank() }
+            val num = ws.lastOrNull()?.takeIf { ws.size >= 2 && (it.all(Char::isDigit) || ROMAN.matches(it)) } ?: return emptyList()
+            val main = ws.dropLast(1).filter { fold(it) !in STOP }
+            val acr = if (main.size >= 3) main.joinToString("") { it.take(1).uppercase() } + " " + num else null
+            return listOfNotNull(head.takeIf { it != title.trim() }, acr)
+        }
         fun tokens(s: String): Set<String> = baseTitle(s.replace("(", " ").replace(")", " ").replace("'", "").replace("’", "")).split(" ")
             .filter { it.isNotEmpty() && it !in STOP }.map { w -> ROMANS.indexOf(w).takeIf { it >= 2 }?.toString() ?: w }.toSet()
     }

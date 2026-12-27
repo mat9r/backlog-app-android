@@ -184,11 +184,11 @@ object GuideTopics {
             .distinctBy { it.first }.sortedByDescending { it.second }.take(max)
             .map { Found(Topic("extra:" + it.first, it.first, "📁", emptyList()), it.first, it.second, emptyList()) }
     }
-    private val NOT_GUIDE = Regex("(?i)wiki|blog|polic|copyright|licen|public domain|fair use|communit|content|pages|help|script|error|module|browse|version|update|patch|developer|publisher|people|staff|cast|merch|music|soundtrack|quotes|dialogue|history|real|transclu|notice|season|copy|semantic|property|date|stock|icon|self|random|introduced|rarity|platform|portrait|picture|stills|infographic|screens|spotlight|release|generated|license|permission|fairuse|\\d|unused|missing|incomplete|out ?dated|work in progress|protected|accounts|admin")
+    private val NOT_GUIDE = Regex("(?i)wiki|blog|polic|copyright|licen|public domain|fair use|communit|content|pages|help|script|error|module|browse|version|update|patch|developer|publisher|people|staff|cast|merch|music|soundtrack|quotes|dialogue|history|real|transclu|notice|season|copy|semantic|property|date|stock|icon|self|random|introduced|rarity|platform|portrait|picture|stills|infographic|screens|spotlight|release|generated|license|permission|fairuse|\\d|unused|missing|incomplete|out ?dated|work in progress|protected|accounts|admin|\\bpage\\b|gender|\\bmales?\\b|females?|deceased|sound|animation|\\btable|elements|cosplay|sprites|assets|render|stub|gadget")
 
     /** Nomi di categoria probabili per questo gioco: "Bosses in Echoes of Wisdom", "Bayonetta 3 Weapons", "Items (RF5)"… */
     fun guesses(id: GameIdentity, gamePage: String?): List<String> {
-        val names = (id.shortNames() + listOfNotNull(gamePage?.replace(Regex("\\s*\\(.*?\\)"), "")) + id.titles.take(1)).distinct().take(4)
+        val names = (id.titles.flatMap(GameIdentity::shortForms) + id.shortNames() + listOfNotNull(gamePage?.replace(Regex("\\s*\\(.*?\\)"), "")) + id.titles.take(1)).distinct().take(5)
         val out = LinkedHashSet<String>(id.titles + names)
         for (t in TOPICS) for (w in t.words.take(2).filter { it[0] in 'a'..'z' }) {
             val up = w.replaceFirstChar { it.uppercase() }
@@ -233,7 +233,10 @@ object GuideTopics {
             val best = sorted.firstOrNull() ?: return@mapNotNull null
             used += best.first
             Found(topic, best.first, best.second, sorted.drop(1).take(6))
-        }.let { l -> if (siteName.isNotEmpty() && l.size < 7) l + extras(cats, l) else l }
+        }.let { l -> if (siteName.isNotEmpty() && l.size < 7) {
+            val id = GameIdentity(titles, siteName, api)
+            l + extras(cats.filter { id.about(it.first).first != GameIdentity.About.OTHER }, l)
+        } else l }
     }
 }
 
@@ -246,6 +249,7 @@ fun GuideTopics.allFor(w: MediaWiki, titles: List<String>, own: Boolean = true, 
     val direct = parts.filterNotNull().flatten()
     val general = runCatching { w.categories(pages = if (own) 4 else 1) }.getOrDefault(emptyList())
     val queries = LinkedHashSet<String>()
+    titles.flatMap(GameIdentity::shortForms).distinct().take(2).forEach { queries += it }
     for (t in titles) {
         val parts = t.split(Regex("[:–—]| - "), limit = 2)
         parts.getOrNull(1)?.trim()?.takeIf { it.length >= 3 }?.let { queries += it }   // sottotitolo: "Tears of the Kingdom"
@@ -254,7 +258,7 @@ fun GuideTopics.allFor(w: MediaWiki, titles: List<String>, own: Boolean = true, 
     // sigle ("totk", "mhs3"): sono le chiavi che non sono parole del titolo
     val words = titles.flatMap { baseTitle(it).split(" ") }.toSet()
     gameWeights(titles).filter { (k, v) -> v >= 3 && k.length in 3..6 && k !in words }.keys.take(3).forEach { queries += it }
-    val specific = queries.take(5).flatMap { q -> runCatching { w.searchCategories(q) }.getOrDefault(emptyList()) }.toMutableList()
+    val specific = queries.take(6).flatMap { q -> runCatching { w.searchCategories(q) }.getOrDefault(emptyList()) }.toMutableList()
     // categorie con la sigla della serie davanti ("MHST3 Monsters", "XC3 Bosses"): le iniziali delle prime due parole
     for (t in titles.take(1)) {
         val ws = baseTitle(t).split(" ").filter { it.isNotBlank() && it !in setOf("the", "of", "legend", "a") }
@@ -269,5 +273,8 @@ fun GuideTopics.allFor(w: MediaWiki, titles: List<String>, own: Boolean = true, 
         }
     }
     if (general.isEmpty() && specific.isEmpty() && direct.isEmpty()) throw NetError(0, "categorie non disponibili")
-    return (direct + specific + general).distinctBy { it.first }
+    val all = (direct + specific + general).distinctBy { it.first }
+    if (!own) return all
+    val others = OtherGames.on(w, all.map { it.first }, titles)
+    return all.filter { !others.owns(it.first) }
 }

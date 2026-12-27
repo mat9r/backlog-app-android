@@ -88,9 +88,12 @@ class Net(val client: OkHttpClient = defaultClient()) {
     }
 
     /** Traffico verso un gruppo di siti (tutte le wiki di fandom.com insieme): poche richieste alla volta e pause comuni. */
-    private class Gate { val slots = java.util.concurrent.Semaphore(6); @Volatile var until = 0L }
+    private class Gate(n: Int) { val slots = java.util.concurrent.Semaphore(n); @Volatile var until = 0L }
     private val gates = java.util.concurrent.ConcurrentHashMap<String, Gate>()
-    private fun gateOf(host: String) = gates.getOrPut(host.split('.').takeLast(2).joinToString(".")) { Gate() }
+    private fun gateOf(host: String) = host.split('.').takeLast(2).joinToString(".").let { d ->
+        // le wiki indipendenti stanno su server piccoli: con troppe richieste insieme rallentano tutte
+        gates.getOrPut(d) { Gate(if (d == "fandom.com" || d == "wiki.gg" || d.startsWith("wiki")) 6 else 3) }
+    }
 
     companion object {
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

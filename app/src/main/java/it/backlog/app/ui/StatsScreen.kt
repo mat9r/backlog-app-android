@@ -35,6 +35,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.backlog.core.Game
+import it.backlog.core.GuideData
+import it.backlog.core.PlayTime
+import it.backlog.app.BacklogApp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import it.backlog.core.PIATTAFORME
 import it.backlog.core.Stato
 import java.time.LocalDate
@@ -114,6 +119,9 @@ fun StatsScreen(games: List<Game>?, obiettivo: Int, onObiettivo: (Int) -> Unit, 
                 if (ore > 0) Text("Ore sui giochi finiti nel $anno: ${Math.round(ore)}", fontSize = 13.sp)
             }
         }
+
+        // ---------- tempo di gioco dalle sessioni ----------
+        PlayTimeCard(list)
 
         // ---------- numeri generali ----------
         SectionCard {
@@ -212,6 +220,59 @@ private fun Legend() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(10.dp).height(10.dp).clip(RoundedCornerShape(3.dp)).background(pal.of(s).fg))
                 Text(" " + s.label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Ore giocate per settimana (ultime 8) e giochi più giocati negli ultimi 30 giorni, dalle sessioni cronometrate. */
+@Composable
+private fun PlayTimeCard(games: List<Game>) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as BacklogApp
+    val active by app.sessions.active.collectAsState()
+    var all by remember { mutableStateOf<Map<String, GuideData>?>(null) }
+    LaunchedEffect(active) { all = app.guide.all() }
+    val data = all ?: return
+    val sessions = data.values.flatMap { it.sessioni }
+    if (sessions.isEmpty()) {
+        SectionCard {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Tempo di gioco", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Avvia una sessione dalla scheda In gioco: qui vedrai le ore giocate settimana per settimana.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        return
+    }
+    val pal = LocalPalette.current
+    val weeks = PlayTime.perWeek(sessions, LocalDate.now(), 8)
+    val max = (weeks.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
+    val since = System.currentTimeMillis() - 30L * 86_400_000
+    val names = games.associate { it.id to it.titolo }
+    val top = data.mapValues { (_, d) -> d.sessioni.filter { it.inizio >= since }.sumOf { it.minuti } }.filterValues { it > 0 }
+        .entries.sortedByDescending { it.value }.take(5)
+    SectionCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Tempo di gioco", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Questa settimana: ${PlayTime.fmt(weeks.last().second)} · media ${PlayTime.fmt(weeks.sumOf { it.second } / weeks.size)} a settimana",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                weeks.forEach { (start, min) ->
+                    Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                        if (min > 0) Text("${(min + 30) / 60}h", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Box(Modifier.fillMaxWidth().height((80f * min / max).coerceAtLeast(2f).dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                            .background(if (min > 0) MaterialTheme.colorScheme.primary else pal.line))
+                        Text("${start.dayOfMonth}/${start.monthValue}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+            }
+            if (top.isNotEmpty()) {
+                Text("Più giocati negli ultimi 30 giorni", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                top.forEach { (id, min) ->
+                    Row {
+                        Text(names[id] ?: "Gioco eliminato", fontSize = 13.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(PlayTime.fmt(min), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
     }

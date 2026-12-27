@@ -32,7 +32,47 @@ data class GuideData(
     val titoloEn: String? = null,
     /** wiki che si aprono nel browser interno (Fextralife, Game8, IGN, wiki con blocchi…) */
     val wikiWeb: List<SavedLink> = emptyList(),
+    /** sessioni di gioco cronometrate */
+    val sessioni: List<Sessione> = emptyList(),
+    /** diario di gioco: note veloci, anche con foto */
+    val diario: List<VoceDiario> = emptyList(),
 )
+
+/** Una sessione di gioco: inizio e fine (millisecondi), minuti effettivi (senza le pause) e una nota facoltativa. */
+@Serializable
+data class Sessione(val inizio: Long, val fine: Long, val minuti: Int, val nota: String = "")
+
+/** Una nota del diario di gioco. [pagina] collega la nota a una pagina della wiki. */
+@Serializable
+data class VoceDiario(val id: String, val quando: Long, val testo: String, val foto: String? = null, val pagina: String? = null)
+
+/** La sessione in corso (una sola alla volta): tempo accumulato prima dell'ultima pausa e, se in pausa, da quando. */
+@Serializable
+data class SessioneAttiva(val gameId: String, val titolo: String, val inizio: Long, val accumulatoMs: Long = 0, val ripresaIl: Long? = null) {
+    val inPausa get() = ripresaIl == null
+    fun elapsedMs(now: Long) = accumulatoMs + (ripresaIl?.let { now - it } ?: 0)
+    fun pause(now: Long) = if (inPausa) this else copy(accumulatoMs = elapsedMs(now), ripresaIl = null)
+    fun resume(now: Long) = if (!inPausa) this else copy(ripresaIl = now)
+}
+
+/** Statistiche del tempo di gioco dalle sessioni. */
+object PlayTime {
+    /** Minuti giocati in ognuna delle ultime [weeks] settimane (lunedì-domenica), dalla più vecchia alla più recente. */
+    fun perWeek(sessions: List<Sessione>, today: java.time.LocalDate, weeks: Int = 8, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<Pair<java.time.LocalDate, Int>> {
+        val monday = today.with(java.time.DayOfWeek.MONDAY)
+        val starts = (weeks - 1 downTo 0).map { monday.minusWeeks(it.toLong()) }
+        return starts.map { st ->
+            val en = st.plusDays(7)
+            st to sessions.filter { s ->
+                val d = java.time.Instant.ofEpochMilli(s.inizio).atZone(zone).toLocalDate()
+                !d.isBefore(st) && d.isBefore(en)
+            }.sumOf { it.minuti }
+        }
+    }
+
+    fun fmt(min: Int): String = if (min < 60) "${min} min" else "${min / 60} h" + if (min % 60 > 0) " ${min % 60} min" else ""
+    fun clock(ms: Long): String { val t = ms / 1000; return "%d:%02d:%02d".format(t / 3600, (t / 60) % 60, t % 60) }
+}
 
 @Serializable
 data class SavedLink(val nome: String, val url: String)
@@ -70,4 +110,10 @@ data class PersonalMap(
 }
 
 @Serializable
-data class CheckItem(val id: String, val testo: String, val fatto: Boolean = false)
+data class CheckItem(
+    val id: String, val testo: String, val fatto: Boolean = false,
+    /** pagina della wiki collegata (es. la pagina del boss) */
+    val pagina: String? = null,
+    /** gruppo della checklist (es. "Boss", "Collezionabili"): le voci importate da una categoria della wiki */
+    val gruppo: String? = null,
+)

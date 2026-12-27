@@ -31,6 +31,8 @@ import it.backlog.app.ui.UpdateBanner
 import it.backlog.app.ui.GuideScreen
 import it.backlog.app.ui.MapScreen
 import it.backlog.app.ui.WebScreen
+import it.backlog.app.ui.KeepScreenOn
+import it.backlog.app.ui.SessionBar
 import it.backlog.app.ui.PlayingScreen
 import androidx.compose.material.icons.filled.Refresh
 import it.backlog.app.ui.MapSource
@@ -74,7 +76,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        startTab.value = intent?.getStringExtra("tab")
         setContent { BacklogTheme { App() } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        startTab.value = intent.getStringExtra("tab")
+    }
+
+    companion object {
+        /** Scheda da aprire (es. dalla notifica della sessione: "ingioco"). */
+        val startTab = androidx.compose.runtime.mutableStateOf<String?>(null)
     }
 }
 
@@ -91,6 +104,9 @@ private val TABS = listOf(
 private fun App(vm: MainViewModel = viewModel()) {
     val nav = rememberNavController()
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as BacklogApp
+    // durante una sessione di gioco lo schermo resta acceso in tutta l'app
+    val activeSession by app.sessions.active.collectAsState()
+    KeepScreenOn(activeSession != null)
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) }
     // Tutti i link http(s) dell'app si aprono nel browser interno; gli altri (mail, app…) li apre il telefono.
@@ -150,6 +166,8 @@ private fun App(vm: MainViewModel = viewModel()) {
 @Composable
 private fun Main(vm: MainViewModel, root: NavHostController) {
     val tabs = rememberNavController()
+    val wanted by MainActivity.startTab
+    LaunchedEffect(wanted) { wanted?.let { t -> runCatching { tabs.navigate(t) { launchSingleTop = true } }; MainActivity.startTab.value = null } }
     val entry by tabs.currentBackStackEntryAsState()
     val current = entry?.destination?.route ?: "libreria"
     val games by vm.games.collectAsState()
@@ -191,6 +209,7 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
                     }) { Icon(Icons.Filled.Settings, "Impostazioni") }
                 },
             )
+            SessionBar(onOpen = { tabs.navigate("ingioco") { launchSingleTop = true } })
             UpdateBanner(update, { vm.downloadUpdate() }, { vm.installUpdate() })
           }
         },

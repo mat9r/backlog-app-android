@@ -71,6 +71,9 @@ import it.backlog.core.NintendoEu
 import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
 import it.backlog.core.SavedLink
+import it.backlog.core.PlayTime
+import it.backlog.core.Sessione
+import it.backlog.core.VoceDiario
 import it.backlog.core.WikiArticle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -81,7 +84,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-private val TABS = listOf("Panoramica", "Wiki", "Mappe", "Progressi", "Link")
+private val TABS = listOf("Panoramica", "Wiki", "Mappe", "Progressi", "Diario", "Link")
 
 /** Guida di un gioco: Wikipedia, wiki del gioco, mappe interattive, checklist e obiettivi, link utili. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,6 +111,7 @@ fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> 
                 TABS.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) }
             }
             if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+            SessionBar()
         }
     }) { pad ->
         if (g == null) { Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return@Scaffold }
@@ -117,6 +121,7 @@ fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> 
                 1 -> WikiTab(g, data, searching, onPage)
                 2 -> MapsTab(g, data, onMap, onPersonalMap)
                 3 -> ProgressTab(g, data)
+                4 -> DiaryTab(g, data)
                 else -> LinksTab(g, data)
             }
         }
@@ -753,4 +758,71 @@ private fun OfflineCard(g: Game, api: String, siteName: String?) {
         },
         dismissButton = { TextButton({ confirmDelete = false }) { Text("Annulla") } },
     )
+}
+
+// ---------------------------------------------------------------- Diario
+/** Diario del gioco: sessioni cronometrate e note (anche con foto), dalla più recente. */
+@Composable
+private fun DiaryTab(g: Game, data: GuideData) {
+    val app = LocalContext.current.applicationContext as BacklogApp
+    val scope = rememberCoroutineScope()
+    val sess by app.sessions.active.collectAsState()
+    var noting by remember { mutableStateOf(false) }
+    var photo by remember { mutableStateOf<String?>(null) }
+    val zone = java.time.ZoneId.systemDefault()
+    val dayFmt = remember { java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", java.util.Locale.ITALIAN) }
+    val timeFmt = remember { java.time.format.DateTimeFormatter.ofPattern("HH:mm") }
+    // voci della cronologia: (quando, sessione o nota)
+    val entries = (data.sessioni.map { it.inizio to (it as Any) } + data.diario.map { it.quando to (it as Any) }).sortedByDescending { it.first }
+    val byDay = entries.groupBy { java.time.Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate() }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            val tot = data.sessioni.sumOf { it.minuti }
+            val week = PlayTime.perWeek(data.sessioni, java.time.LocalDate.now(), 1).firstOrNull()?.second ?: 0
+            Text(
+                if (data.sessioni.isEmpty()) "Nessuna sessione ancora" else "In tutto ${PlayTime.fmt(tot)} in ${data.sessioni.size} sessioni · questa settimana ${PlayTime.fmt(week)}",
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (sess?.gameId != g.id) Button({ app.sessions.start(g) }) { Text("▶ Inizia sessione") }
+                OutlinedButton({ noting = true }) { Text("✎ Nuova nota") }
+            }
+            Hint("Le sessioni aggiungono da sole le ore giocate. Usa le note per segnarti dove sei arrivato, cosa ti manca, strategie per i boss…")
+        }
+        byDay.forEach { (day, list) ->
+            item(key = "d$day") { Text(day.format(dayFmt).replaceFirstChar { c -> c.uppercase() }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
+            items(list, key = { e -> (if (e.second is Sessione) "s" else "n") + e.first }) { (whenMs, e) ->
+                val hour = java.time.Instant.ofEpochMilli(whenMs).atZone(zone).toLocalTime().format(timeFmt)
+                when (e) {
+                    is Sessione -> SectionCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("▶ Sessione · ${PlayTime.fmt(e.minuti)}", fontWeight = FontWeight.SemiBold)
+                                Text("dalle $hour" + if (e.fine > 0) " alle " + java.time.Instant.ofEpochMilli(e.fine).atZone(zone).toLocalTime().format(timeFmt) else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (e.nota.isNotEmpty()) Text(e.nota, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                            }
+                            IconButton({ scope.launch { app.guide.update(g.id) { d -> d.copy(sessioni = d.sessioni - e) } } }) { Icon(Icons.Filled.Clear, "Elimina sessione") }
+                        }
+                    }
+                    is VoceDiario -> SectionCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("✎ $hour", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                IconButton({ scope.launch { app.guide.update(g.id) { d -> d.copy(diario = d.diario.filter { it.id != e.id }) } } }) { Icon(Icons.Filled.Clear, "Elimina nota") }
+                            }
+                            if (e.testo.isNotEmpty()) Text(e.testo, fontSize = 15.sp)
+                            e.foto?.let { f -> AsyncImage(f, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(8.dp)).clickable { photo = f }) }
+                            e.pagina?.let { pg -> Text("Pagina: $pg", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (noting) QuickNoteDialog(g.id) { noting = false }
+    photo?.let { f ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { photo = null }) {
+            AsyncImage(f, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().clickable { photo = null })
+        }
+    }
 }

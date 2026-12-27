@@ -1,6 +1,13 @@
 package it.backlog.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import it.backlog.core.PlayTime
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,7 +99,8 @@ private fun PlayingCard(
     g: Game, onGuide: (String) -> Unit, onOpenGame: (String) -> Unit,
     onPage: (String, String, String) -> Unit, onPersonalMap: (String, String) -> Unit, onWebMaps: () -> Unit,
 ) {
-    val guide = (LocalContext.current.applicationContext as BacklogApp).guide
+    val app = LocalContext.current.applicationContext as BacklogApp
+    val guide = app.guide
     val d by guide.data(g.id).collectAsState()
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     SectionCard {
@@ -127,6 +135,48 @@ private fun PlayingCard(
                     )
                     if (bits.isNotEmpty()) Text(bits.joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+            // ---- sessione di gioco
+            val sess by app.sessions.active.collectAsState()
+            val mine = sess?.takeIf { it.gameId == g.id }
+            var noting by remember { mutableStateOf(false) }
+            var stopping by remember { mutableStateOf(false) }
+            if (mine != null) {
+                val el = rememberElapsed(mine)
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (mine.inPausa) "Sessione in pausa" else "Sessione in corso", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text(PlayTime.clock(el), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                    androidx.compose.material3.TextButton({ app.sessions.toggle() }) { Text(if (mine.inPausa) "Riprendi" else "Pausa") }
+                    androidx.compose.material3.TextButton({ stopping = true }) { Text("Fine", fontWeight = FontWeight.Bold) }
+                }
+                if (stopping) StopSessionDialog(mine, el) { stopping = false }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (mine == null) Button({ app.sessions.start(g) }) { Text("▶ Inizia sessione") }
+                OutlinedButton({ noting = true }) { Text("✎ Nota") }
+            }
+            if (noting) QuickNoteDialog(g.id) { noting = false }
+            d.sessioni.lastOrNull()?.let { last ->
+                val tot = d.sessioni.sumOf { it.minuti }
+                val day = java.time.Instant.ofEpochMilli(last.inizio).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                val label = when (day) {
+                    java.time.LocalDate.now() -> "oggi"
+                    java.time.LocalDate.now().minusDays(1) -> "ieri"
+                    else -> day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ITALIAN))
+                }
+                Text(
+                    "Ultima sessione: $label, ${PlayTime.fmt(last.minuti)}" + (if (last.nota.isNotEmpty()) " · \"${last.nota}\"" else "") +
+                        " · in tutto ${PlayTime.fmt(tot)} in ${d.sessioni.size} sessioni",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            d.diario.firstOrNull()?.takeIf { it.testo.isNotEmpty() }?.let { n ->
+                Text("✎ " + n.testo, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ onGuide(g.id) }) { Text("Guida") }

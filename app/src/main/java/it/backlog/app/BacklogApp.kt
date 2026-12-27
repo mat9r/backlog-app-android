@@ -8,6 +8,7 @@ import coil.memory.MemoryCache
 import it.backlog.app.data.GuideRepo
 import it.backlog.app.data.OfflineStore
 import it.backlog.app.data.Repo
+import it.backlog.app.data.SessionManager
 import it.backlog.app.data.SelfUpdate
 import it.backlog.app.work.Updater
 import it.backlog.core.BROWSER_UA
@@ -22,6 +23,8 @@ class BacklogApp : Application(), ImageLoaderFactory {
         private set
     lateinit var offline: OfflineStore
         private set
+    lateinit var sessions: SessionManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -29,6 +32,7 @@ class BacklogApp : Application(), ImageLoaderFactory {
         selfUpdate = SelfUpdate(this)
         offline = OfflineStore(this)
         guide = GuideRepo(this, repo, offline)
+        sessions = SessionManager(this, repo, guide)
         Updater.scheduleVersionCheck(this)
         Updater.schedule(this)
         Updater.scheduleBackup(this)

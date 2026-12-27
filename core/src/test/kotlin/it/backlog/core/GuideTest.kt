@@ -212,3 +212,18 @@ class OfflineTest {
         assertEquals(listOf("https://a/i.png", "file:///f.png"), local.imageUrls())
     }
 }
+
+class SessionTest {
+    @Test fun sessionAndWeeks() {
+        var a = SessioneAttiva("g", "Hades", 0, ripresaIl = 1_000)
+        assertEquals(60_000, a.elapsedMs(61_000))
+        a = a.pause(61_000); assertTrue(a.inPausa); assertEquals(60_000, a.elapsedMs(999_999))
+        a = a.resume(100_000); assertEquals(70_000, a.elapsedMs(110_000))
+        val z = java.time.ZoneOffset.UTC
+        fun at(d: String) = java.time.LocalDate.parse(d).atStartOfDay(z).toInstant().toEpochMilli() + 3_600_000
+        val s = listOf(Sessione(at("2026-12-21"), 0, 90), Sessione(at("2026-12-27"), 0, 30), Sessione(at("2026-12-14"), 0, 45))
+        val w = PlayTime.perWeek(s, java.time.LocalDate.parse("2026-12-27"), 3, z)
+        assertEquals(listOf(0, 45, 120), w.map { it.second }); assertEquals(java.time.LocalDate.parse("2026-12-21"), w.last().first)
+        assertEquals("1 h 30 min", PlayTime.fmt(90)); assertEquals("1:01:05", PlayTime.clock(3_665_000))
+    }
+}

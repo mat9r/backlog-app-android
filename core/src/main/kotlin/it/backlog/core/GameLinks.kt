@@ -72,7 +72,7 @@ class GameLinks(private val net: Net) {
         /** Tipi di elemento Wikidata accettati: videogioco, serie di videogiochi, espansione, remake/remaster. */
         private val GAME_TYPES = setOf("Q7889", "Q7058673", "Q209163", "Q21125433", "Q16070115", "Q1066707", "Q865493", "Q64170203", "Q4393107", "Q111223304")
         /** Wiki Fandom generiche (non del singolo gioco), da usare solo se non c'è di meglio. */
-        val GENERIC_WIKIS = setOf("video-games", "videogames", "nintendo", "gaming", "games", "playstation", "xbox", "sega", "capcom", "steam", "videogame", "video-game-databank", "videogamedatabank", "gameshub", "vgfaq", "nintendoswitch", "switch", "community")
+        val GENERIC_WIKIS = setOf("video-games", "videogames", "nintendo", "gaming", "games", "playstation", "xbox", "sega", "capcom", "steam", "videogame", "video-game-databank", "videogamedatabank", "gameshub", "vgfaq", "nintendoswitch", "switch", "community", "gamicus", "logos", "markiplier", "the-spiffing", "gamedia", "marvel", "disney", "microsoft", "ubisoft", "characters")
         fun isGeneric(api: String?) = api != null && GENERIC_WIKIS.any { g -> api.contains("//$g.fandom.com") || api.contains(".$g.fandom.com") }
         private fun JsonElement?.s(): String = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content.orEmpty()
 
@@ -178,6 +178,14 @@ object Wikipedia {
     }
 
     fun search(net: Net, lang: String, title: String): String? = searchGames(net, lang, title).firstOrNull()?.title
+
+    /** La voce più somigliante per tutti i titoli noti; mai quella di un gioco solo vicino ("Pokopia" per "Pokémon Scarlatto"). */
+    fun best(net: Net, lang: String, titles: List<String>): String? =
+        titles.flatMap { t -> runCatching { searchGames(net, lang, t) }.getOrDefault(emptyList()).map { it to GameIdentity.tokens(t) } }
+            .filter { (h, want) ->
+                val got = GameIdentity.tokens(h.title.substringBefore(" ("))
+                h.score >= 0.75 || h.score >= 0.5 && (want.containsAll(got) || got.containsAll(want))
+            }.maxByOrNull { it.first.score }?.first?.title
 
     fun article(net: Net, lang: String, title: String): WikiArticle? {
         val url = "https://$lang.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=extracts|pageimages" +

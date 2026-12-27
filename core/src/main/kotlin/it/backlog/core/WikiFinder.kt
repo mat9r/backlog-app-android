@@ -18,12 +18,14 @@ object WikiFinder {
         // anche le prime parole del titolo: "Elden Ring Nightreign" -> eldenring, "Mario Kart World" -> mariokart
         val words = noThe.split(" ").filter { it.isNotBlank() }
         val prefixes = listOfNotNull(words.take(2).joinToString(" ").takeIf { words.size > 2 }, words.firstOrNull()?.takeIf { it.length >= 5 && words.size > 1 })
-        for (b in listOf(full, noThe, head, head.removePrefix("the legend of ").removePrefix("the "), tail) + prefixes) {
-            if (b.length < 3) continue
+        // senza il numero della serie: "Devil May Cry 5" -> devilmaycry, "Ys VIII" -> ys
+        val noNum = head.removePrefix("the legend of ").removePrefix("the ").replace(Regex(" (\\d+|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi)( .*)?$"), "")
+        for (b in listOf(full, noNum, noThe, head, head.removePrefix("the legend of ").removePrefix("the "), tail) + prefixes) {
+            if (b.length < 2) continue
             out += b.replace(" ", "")
             out += b.replace(" ", "-")
         }
-        return out.filter { it.length in 3..40 && it.all { c -> c.isLetterOrDigit() || c == '-' } }.take(12)
+        return out.filter { it.length in 2..40 && it.all { c -> c.isLetterOrDigit() || c == '-' } }.take(12)
     }
 
     fun candidates(title: String, known: List<String> = emptyList()): List<String> {

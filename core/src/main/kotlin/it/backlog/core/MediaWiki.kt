@@ -123,6 +123,61 @@ class MediaWiki(private val net: Net, val api: String) {
         }
     }
 
+    /** Quante pagine hanno le categorie con questi nomi (al massimo 50); quelle inesistenti o vuote non tornano. */
+    fun categorySizes(names: List<String>): List<Pair<String, Int>> {
+        val o = call("action=query&prop=categoryinfo&titles=" + NintendoEu.enc(names.take(50).joinToString("|") { "Category:$it" }))
+        return ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { el ->
+            val p = el as? JsonObject ?: return@mapNotNull null
+            val size = ((p["categoryinfo"] as? JsonObject)?.get("size") as? JsonPrimitive)?.intOrNull ?: 0
+            if (size == 0) null else p.s("title").substringAfter(':') to size
+        }
+    }
+
+    /** Categorie di più pagine insieme: titolo chiesto -> nomi delle categorie (solo per le pagine esistenti). */
+    fun categoriesOf(titles: List<String>): Map<String, List<String>> {
+        val out = HashMap<String, MutableList<String>>()
+        for (chunk in titles.map { it.replace('_', ' ').trim() }.filter { it.isNotEmpty() && '|' !in it }.distinct().chunked(50)) {
+            var cont = ""
+            var n = 0
+            do {
+                val o = call("action=query&redirects=1&prop=categories&cllimit=500&titles=" + NintendoEu.enc(chunk.joinToString("|")) + cont)
+                val q = o["query"] as? JsonObject
+                val back = HashMap<String, MutableList<String>>()
+                for (k in listOf("normalized", "redirects")) (q?.get(k) as? JsonArray)?.forEach { e -> (e as? JsonObject)?.let { back.getOrPut(it.s("to")) { ArrayList() } += it.s("from") } }
+                (q?.get("pages") as? JsonArray).orEmpty().forEach { el ->
+                    val p = el as? JsonObject ?: return@forEach
+                    if (p.containsKey("missing")) return@forEach
+                    val cats = (p["categories"] as? JsonArray).orEmpty().mapNotNull { c -> (c as? JsonObject)?.s("title")?.substringAfter(':') }
+                    val t = p.s("title"); val froms = back[t].orEmpty()
+                    for (k in listOf(t) + froms + froms.flatMap { back[it].orEmpty() }) out.getOrPut(k) { ArrayList() } += cats
+                }
+                cont = ((o["continue"] as? JsonObject)?.get("clcontinue") as? JsonPrimitive)?.content?.let { "&clcontinue=" + NintendoEu.enc(it) }.orEmpty()
+                n++
+            } while (cont.isNotEmpty() && n < 4)
+        }
+        return out
+    }
+
+    /** Testo di più pagine insieme: titolo -> contenuto. Quelle troppo grandi arrivano nelle risposte successive. */
+    fun contents(titles: List<String>): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (chunk in titles.chunked(25)) {
+            var cont = ""
+            var n = 0
+            do {
+                val o = call("action=query&prop=revisions&rvprop=content&rvslots=main&titles=" + NintendoEu.enc(chunk.joinToString("|")) + cont)
+                ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().forEach { el ->
+                    val p = el as? JsonObject ?: return@forEach
+                    val rev = (p["revisions"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return@forEach
+                    out[p.s("title")] = ((rev["slots"] as? JsonObject)?.get("main") as? JsonObject)?.s("content") ?: rev.s("content")
+                }
+                cont = ((o["continue"] as? JsonObject)?.get("rvcontinue") as? JsonPrimitive)?.content?.let { "&rvcontinue=" + NintendoEu.enc(it) }.orEmpty()
+                n++
+            } while (cont.isNotEmpty() && n < 8)
+        }
+        return out
+    }
+
     /** Pagine e sottocategorie di una categoria, con le miniature. -> (voci, segnalibro per continuare o null) */
     fun categoryMembers(category: String, cont: String? = null): Pair<List<Member>, String?> {
         val cat = if (category.startsWith("Category:", true)) category else "Category:$category"
@@ -283,7 +338,7 @@ class MediaWiki(private val net: Net, val api: String) {
     companion object {
         val HEADERS = mapOf("Api-User-Agent" to "IlMioBacklog/0.1 (app Android)")
 
-        fun isServicePage(t: String) = Regex("(?i)mixin|/doc$|legend|template|sandbox|/test|(^|[:/])fragments?/|preset|/include").containsMatchIn(t)
+        fun isServicePage(t: String) = Regex("(?i)mixin|(^|:)(my|test|meu|new) ?(map|mapa)$|/doc$|legend|template|sandbox|/test|(^|[:/])fragments?/|preset|/include").containsMatchIn(t)
 
         fun parseImages(o: JsonObject): List<WikiImage> {
             val pages = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }

@@ -29,12 +29,8 @@ object GuideTopics {
     private val MODIFIERS = mapOf("boss" to "boss", "bosses" to "boss", "enemy" to "mostri", "enemies" to "mostri", "hostile" to "mostri", "monster" to "mostri")
 
     /** Parole e sigle che identificano il gioco, con un peso: il sottotitolo distingue il gioco dagli altri della serie. */
-    fun gameWeights(titles: List<String>, siteName: String = ""): Map<String, Int> {
+    fun gameWeights(titles: List<String>): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()
-        // le parole del titolo che non sono nel nome della wiki distinguono il gioco: "Silksong" sulla Hollow Knight Wiki
-        val site = fold(siteName).split(" ").toSet()
-        if (siteName.isNotEmpty()) for (t in titles) for (w in baseTitle(t).split(" "))
-            if (w !in site && w !in GENERIC && (w.length >= 4 || w.any(Char::isDigit) || ROMAN.matches(w))) out[w] = 3
         for (t in titles.filter { it.isNotBlank() }) {
             val parts = t.split(Regex("[:–—]| - "), limit = 2)
             val words = baseTitle(t).split(" ").filter { it.isNotEmpty() && it !in GENERIC }
@@ -51,8 +47,6 @@ object GuideTopics {
         }
         return out
     }
-
-    private val ROMAN = Regex("(ii|iii|iv|vi|vii|viii|ix|xi|xii|xiii|xiv|xv|xvi)")
 
     fun gameTokens(titles: List<String>): Set<String> = gameWeights(titles).keys
 
@@ -144,14 +138,61 @@ object GuideTopics {
         return Kind.Generic
     }
 
+    /** Quanto è adatta una categoria: il nome esatto ("Weapons") vince su quelli con un aggettivo ("4-Star Weapons"). */
+    private fun rank(score: Int, size: Int) = when {
+        score >= 3 && size >= 5 -> 6
+        score >= 2 && size >= 15 -> 4
+        else -> score
+    }
+
+    /** Wiki di serie: solo categorie di questo gioco, oppure quelle generali con il nome esatto, segnate come "di tutta la wiki". */
+    private fun findInSeries(cats: List<Pair<String, Int>>, id: GameIdentity): List<Found> {
+        val about = cats.associate { it.first to id.about(it.first) }
+        val names = id.titles.flatMap { GameIdentity.tokens(it) }.toSet() + id.titles.flatMap { fold(it).split(" ") }
+        val used = HashSet<String>()
+        return TOPICS.mapNotNull { topic ->
+            val cands = cats.filter { it.first !in used }.mapNotNull { c -> matchScore(c.first, topic, names).takeIf { it > 0 }?.let { c to it } }
+            val mine = cands.filter { about[it.first.first]!!.first == GameIdentity.About.THIS && it.first.second >= 2 }
+            val sorted = if (mine.isNotEmpty()) mine.sortedWith(
+                compareByDescending<Pair<Pair<String, Int>, Int>> { rank(it.second, it.first.second) + about[it.first.first]!!.second }.thenByDescending { it.first.second },
+            ) else cands.filter { about[it.first.first]!!.first == GameIdentity.About.NONE && it.first.second >= 5 && fold(it.first.first) in topic.words.map(::fold) }
+                .sortedByDescending { it.first.second }
+            val best = sorted.firstOrNull()?.first ?: return@mapNotNull null
+            used += best.first
+            Found(topic, best.first, best.second, sorted.drop(1).map { it.first }.take(6), ofSeries = mine.isEmpty())
+        }
+    }
+
+    /** Le categorie più ricche di una wiki dedicata al gioco che non rientrano negli argomenti soliti (es. "Jokers" di Balatro). */
+    fun extras(categories: List<Pair<String, Int>>, found: List<Found>, max: Int = 6): List<Found> {
+        val used = found.flatMap { f -> listOf(f.category) + f.alternatives.map { it.first } }.toSet()
+        return categories.filter { (n, size) -> size >= 5 && n !in used && !MAINTENANCE.containsMatchIn(n) && !NOT_GUIDE.containsMatchIn(n) && TOPICS.none { matches(n, it) } }
+            .distinctBy { it.first }.sortedByDescending { it.second }.take(max)
+            .map { Found(Topic("extra:" + it.first, it.first, "📁", emptyList()), it.first, it.second, emptyList()) }
+    }
+    private val NOT_GUIDE = Regex("(?i)wiki|blog|polic|copyright|licen|public domain|fair use|communit|content|pages|help|script|error|module|browse|version|update|patch|developer|publisher|people|staff|cast|merch|music|soundtrack|quotes|dialogue|history|real|transclu|notice|season|copy|semantic|property|date|stock|unused|missing|incomplete|out ?dated|work in progress|protected|accounts|admin")
+
+    /** Nomi di categoria probabili per questo gioco: "Bosses in Echoes of Wisdom", "Bayonetta 3 Weapons", "Items (RF5)"… */
+    fun guesses(id: GameIdentity, gamePage: String?): List<String> {
+        val names = (id.shortNames() + listOfNotNull(gamePage?.replace(Regex("\\s*\\(.*?\\)"), "")) + id.titles.take(1)).distinct().take(4)
+        val out = LinkedHashSet<String>()
+        for (t in TOPICS) for (w in t.words.take(2).filter { it[0] in 'a'..'z' }) {
+            val up = w.replaceFirstChar { it.uppercase() }
+            out += up
+            for (n in names) { out += "$up in $n"; out += "$n $w"; out += "$n $up"; out += "$up ($n)"; out += "$n: $up" }
+        }
+        return out.toList()
+    }
+
     /**
-     * @param own la wiki è dedicata a questo gioco; se copre una serie, le categorie senza il nome del gioco
-     * vengono segnate come "di tutta la serie".
+     * @param own la wiki è dedicata a questo gioco; se copre una serie si usano solo le categorie di questo gioco e,
+     * in mancanza, quelle generali, segnate con [Found.ofSeries].
      */
-    fun find(categories: List<Pair<String, Int>>, titles: List<String>, siteName: String = "", own: Boolean = true): List<Found> {
-        val weights = gameWeights(titles, siteName)
-        val tokens = weights.keys
+    fun find(categories: List<Pair<String, Int>>, titles: List<String>, siteName: String = "", own: Boolean = true, api: String = ""): List<Found> {
         val cats = categories.filter { it.second > 0 }.distinctBy { it.first }
+        if (!own) return findInSeries(cats, GameIdentity(titles, siteName, api))
+        val weights = gameWeights(titles)
+        val tokens = weights.keys
         val kinds = cats.associate { it.first to kind(it.first, titles, weights) }.toMutableMap()
         // sigle ambigue: se la wiki usa "MHWilds", allora "MHW" e "MHWI" sono altri giochi (World, Iceborne)
         val acrs = cats.mapNotNull { c -> c.first.trim().split(" ").first().takeIf { c.first.contains(' ') && looksAcronym(it) && kinds[c.first] is Kind.Specific } }.distinct()
@@ -172,19 +213,24 @@ object GuideTopics {
                 specific.filter { (kinds[it.first.first] as Kind.Specific).w == top }
             } else cands
             val sorted = pool.sortedWith(
-                compareByDescending<Pair<Pair<String, Int>, Int>> { it.second + if (it.first.second >= 15) 1 else 0 }
+                compareByDescending<Pair<Pair<String, Int>, Int>> { rank(it.second, it.first.second) }
                     .thenByDescending { it.first.second }.thenBy { it.first.first.length },
             ).map { it.first }.filter { it.first !in used }
             val best = sorted.firstOrNull() ?: return@mapNotNull null
             used += best.first
-            Found(topic, best.first, best.second, sorted.drop(1).take(6), ofSeries = !own && kinds[best.first] !is Kind.Specific)
-        }
+            Found(topic, best.first, best.second, sorted.drop(1).take(6))
+        }.let { l -> if (siteName.isNotEmpty() && l.size < 7) l + extras(cats, l) else l }
     }
 }
 
 /** Categorie da esaminare: l'elenco generale della wiki più quelle che nominano il gioco (cercate per titolo e sigla). */
-fun GuideTopics.allFor(w: MediaWiki, titles: List<String>, siteName: String = ""): List<Pair<String, Int>> {
-    val general = runCatching { w.categories() }.getOrDefault(emptyList())
+fun GuideTopics.allFor(w: MediaWiki, titles: List<String>, own: Boolean = true, gamePage: String? = null): List<Pair<String, Int>> {
+    // le categorie dai nomi più probabili si chiedono per nome: l'elenco generale è alfabetico e nelle wiki grandi si ferma prima
+    val id = GameIdentity(titles, runCatching { w.site().name }.getOrDefault(""), w.api)
+    val guessed = if (own) TOPICS.flatMap { t -> t.words.map { it.replaceFirstChar(Char::uppercase) } } else guesses(id, gamePage)
+    val parts = guessed.chunked(50).parallel(4) { w.categorySizes(it) }
+    val direct = parts.filterNotNull().flatten()
+    val general = runCatching { w.categories(pages = if (own) 4 else 1) }.getOrDefault(emptyList())
     val queries = LinkedHashSet<String>()
     for (t in titles) {
         val parts = t.split(Regex("[:–—]| - "), limit = 2)
@@ -193,7 +239,7 @@ fun GuideTopics.allFor(w: MediaWiki, titles: List<String>, siteName: String = ""
     }
     // sigle ("totk", "mhs3"): sono le chiavi che non sono parole del titolo
     val words = titles.flatMap { baseTitle(it).split(" ") }.toSet()
-    gameWeights(titles, siteName).filter { (k, v) -> v >= 3 && k.length in 3..6 && k !in words }.keys.take(3).forEach { queries += it }
+    gameWeights(titles).filter { (k, v) -> v >= 3 && k.length in 3..6 && k !in words }.keys.take(3).forEach { queries += it }
     val specific = queries.take(5).flatMap { q -> runCatching { w.searchCategories(q) }.getOrDefault(emptyList()) }.toMutableList()
     // categorie con la sigla della serie davanti ("MHST3 Monsters", "XC3 Bosses"): le iniziali delle prime due parole
     for (t in titles.take(1)) {
@@ -208,6 +254,6 @@ fun GuideTopics.allFor(w: MediaWiki, titles: List<String>, siteName: String = ""
             runCatching { specific += w.categoriesWithPrefix(full, 1) }
         }
     }
-    if (general.isEmpty() && specific.isEmpty()) throw NetError(0, "categorie non disponibili")
-    return (specific + general).distinctBy { it.first }
+    if (general.isEmpty() && specific.isEmpty() && direct.isEmpty()) throw NetError(0, "categorie non disponibili")
+    return (direct + specific + general).distinctBy { it.first }
 }

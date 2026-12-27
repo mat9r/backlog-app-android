@@ -1,0 +1,84 @@
+package it.backlog.core
+
+/**
+ * Riconosce se un nome (categoria, pagina, mappa) di una wiki parla proprio di questo gioco, di un altro gioco della
+ * serie o di nessuno in particolare. Conta solo ciò che distingue il gioco: sulla "Super Mario Wiki" le parole
+ * "super mario" non dicono niente, "odyssey" sì; i numeri devono coincidere ("Kingdom Hearts II" non è il III).
+ */
+class GameIdentity(titles: List<String>, siteName: String = "", api: String = "") {
+    enum class About { THIS, OTHER, NONE }
+
+    private val site = fold(siteName).replace(" ", "") + " " + runCatching { java.net.URI(api).host.removePrefix("www.").substringBefore('.').replace("-", "") }.getOrDefault("")
+
+    private class Title(val all: Set<String>, val nums: Set<String>, val dist: Set<String>, val subs: List<Set<String>>)
+
+    val titles = titles.filter { it.isNotBlank() }
+    private val parsed = this.titles.map { t ->
+        val all = tokens(t)
+        val parts = t.split(Regex("[:–—]| - "))
+        Title(
+            all, all.filter(::isNum).toSet(), all.filter { !isNum(it) && !(it.length >= 3 && it in site) }.toSet(),
+            parts.drop(1).map { tokens(it) }.filter { s -> s.isNotEmpty() && s.any { it.length >= 4 && it !in site } },
+        )
+    }.filter { it.all.isNotEmpty() }
+    private val allNums = parsed.flatMap { it.nums }.toSet()
+
+    /** Nome breve che distingue il gioco nelle categorie: "Odyssey", "Tears of the Kingdom", "Forgotten Land". */
+    fun shortNames(): List<String> {
+        val out = LinkedHashSet<String>()
+        for (t in titles) {
+            val parts = t.split(Regex("[:–—]| - ")).map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.size > 1) out += parts.drop(1).joinToString(": ")
+            // il titolo senza le parole iniziali che sono anche nel nome della wiki: "Super Mario Odyssey" -> "Odyssey"
+            val ws = t.split(" ")
+            val rest = ws.dropWhile { w -> fold(w).replace(" ", "").let { it.isEmpty() || it in site || it in STOP } }
+            if (rest.isNotEmpty() && rest.size < ws.size) rest.joinToString(" ").takeIf { it.length >= 4 }?.let { out += it }
+        }
+        return out.toList()
+    }
+
+    /** Di chi parla questo nome, e con quanta precisione (più alto = più preciso). */
+    fun about(name: String): Pair<About, Int> {
+        val acr = name.split(Regex("[\\s()]+")).filter { GuideTopics.looksAcronym(it) && !ROMAN.matches(it) }
+        val good = acr.filter { GuideTopics.acronymMatches(it, titles) }
+        if (good.isNotEmpty()) return About.THIS to 20 + good.maxOf { it.length }
+        // gli anni tra parentesi ("Resident Evil 4 (2005)") non sono numeri della serie
+        val cat = tokens(name.replace(Regex("\\((19|20)\\d\\d[^)]*\\)"), " "))
+        val nums = cat.filter(::isNum).toSet()
+        if (nums.any { it !in allNums }) return About.OTHER to 0
+        var best = 0
+        for (t in parsed) {
+            if (t.subs.any { cat.containsAll(it) }) best = maxOf(best, 12 + t.all.count { it in cat })
+            val words = t.dist.count { it in cat }
+            val ratio = if (t.dist.isEmpty()) 0.0 else words.toDouble() / t.dist.size
+            val franchise = t.all.any { !isNum(it) && it in cat }
+            val ok = if (t.nums.isNotEmpty()) nums.any { it in t.nums } && franchise && (t.dist.isEmpty() || ratio >= 0.5)
+            else t.dist.isNotEmpty() && ratio > 0.5
+            if (ok) best = maxOf(best, t.all.count { it in cat } + 4)
+        }
+        if (best > 0) return About.THIS to best
+        // sigla di un altro gioco: "MHGU Quests"
+        if (acr.isNotEmpty() && GuideTopics.looksAcronym(name.trim().split(" ").first())) return About.OTHER to 0
+        // "Bosses in Skyward Sword", "Quests (Hollow Knight)": nominano un altro gioco
+        if (QUALIFIER.containsMatchIn(name)) return About.OTHER to 0
+        return About.NONE to 0
+    }
+
+    fun isThis(name: String) = about(name).first == About.THIS
+
+    /** Quanta parte del titolo si ritrova nel nome o nell'indirizzo della wiki (0..1). */
+    fun overlap(): Double = parsed.maxOfOrNull { t ->
+        val ws = t.all.filter { !isNum(it) }
+        if (ws.isEmpty()) 0.0 else ws.count { it.length >= 2 && it in site }.toDouble() / ws.size
+    } ?: 0.0
+
+    companion object {
+        private val STOP = setOf("the", "of", "a", "and", "in", "to", "il", "la", "lo", "di", "del", "della", "e", "edition", "deluxe", "definitive", "complete", "remastered", "remake", "hd", "game", "video", "nintendo", "switch")
+        private val ROMAN = Regex("(?i)(ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi)")
+        private val ROMANS = listOf("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi")
+        private val QUALIFIER = Regex("\\(.+\\)|(?i) (in|from) ")
+        private fun isNum(s: String) = s.all(Char::isDigit)
+        fun tokens(s: String): Set<String> = baseTitle(s.replace("(", " ").replace(")", " ").replace("'", "").replace("’", "")).split(" ")
+            .filter { it.isNotEmpty() && it !in STOP }.map { w -> ROMANS.indexOf(w).takeIf { it >= 2 }?.toString() ?: w }.toSet()
+    }
+}

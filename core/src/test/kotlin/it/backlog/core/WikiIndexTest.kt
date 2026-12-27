@@ -83,6 +83,25 @@ class WikiIndexTest {
         assertEquals(listOf("Characters", "Items", "Bosses", "Armor"), c.map { it.title })
     }
 
+    @Test fun etichetteConHtmlESeguiti() {
+        val html = WikiIndex.menuCards(WikiIndex.parseMenu("*<a href=\"\" class=\"disabled\">Gear</a>\n**Weapons\n**Skills"), scope("Dead Cells", "Dead Cells Wiki", true))
+        assertEquals("Gear", html[0].title); assertEquals(listOf("Weapons", "Skills"), html[0].entries.map { it.target })
+        val spire = WikiIndex.parseMenu("*Slay the Spire 1\n**Acts\n**Cards List\n*Slay the Spire 2\n**StS2:Acts|Acts\n**StS2:Cards|Cards")
+        assertEquals(listOf("Acts", "Cards List"), WikiIndex.menuCards(spire, scope("Slay the Spire", "Slay the Spire Wiki", true)).flatMap { it.entries }.map { it.target }.distinct())
+        assertTrue(WikiIndex.menuCards(spire, scope("Slay the Spire 2", "Slay the Spire Wiki", true)).flatMap { it.entries }.map { it.target }.let { "StS2:Acts" in it && "Cards List" !in it })
+        val mc = WikiIndex.parseMenu("*Useful-pages\n**Trading\n**Brewing\n*Useful-pages-dungeons\n**MCD:Weapon|Weapons\n**MCD:Enchantment|Enchantments\n*Wiki Community\n**MCW:Forum|Forum")
+        assertEquals(listOf("Useful pages"), WikiIndex.menuCards(mc, scope("Minecraft", "Minecraft Wiki", true)).map { it.title })
+    }
+
+    @Test fun senzaMenuValgonoGliArgomenti() {
+        val boss = GuideTopics.TOPICS.first { it.key == "boss" }; val armi = GuideTopics.TOPICS.first { it.key == "armi" }
+        val h = WikiIndex.Home("X", "", null, emptyList(), emptyList(), emptyList())
+        val c = WikiIndex.withTopics(h, listOf(GuideTopics.Found(boss, "Bosses in X", 9, emptyList()), GuideTopics.Found(armi, "Weapons", 90, emptyList(), true))).cards
+        assertEquals(listOf("Bosses in X" to false, "Weapons" to true), c.map { it.title to it.ofSeries }); assertTrue(c.all { it.single!!.category })
+        val full = h.copy(cards = listOf("A", "B", "C", "D").map { WikiIndex.Card(it, listOf(WikiIndex.Entry(it, it))) })
+        assertEquals(4, WikiIndex.withTopics(full, listOf(GuideTopics.Found(boss, "Bosses", 9, emptyList()))).cards.size)
+    }
+
     @Test fun schedeDoppie() {
         val e = listOf("A", "B", "C").map { WikiIndex.Entry(it, it) }
         val l = WikiIndex.merge(listOf(WikiIndex.Card("Items", e.take(2)), WikiIndex.Card("items", e.drop(2)), WikiIndex.Card("Oggetti vari", e), WikiIndex.Card("Lore", listOf(WikiIndex.Entry("L", "L")), true)))

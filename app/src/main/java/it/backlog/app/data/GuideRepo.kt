@@ -233,14 +233,11 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
                 ?: runCatching { wiki(api).gamePage(titles(g)) }.getOrNull()
             val home = WikiIndex.load(wiki(api), titles(g), isOwn(api, g), page)
             // se la wiki non ha un menu per questo gioco, valgono i suoi argomenti di Esplora
-            val few = home.cards.count { !it.ofSeries } < 4
-            val more = if (few) runCatching { topics(api, g) }.getOrDefault(emptyList()).filter { !it.ofSeries }.map { f ->
-                WikiIndex.Card(f.category, listOf(WikiIndex.Entry(f.category, f.category, true)), false, f.topic)
-            } else emptyList()
-            val mine = home.cards.filter { !it.ofSeries }
-            home.copy(cards = WikiIndex.merge(mine + more + home.cards.filter { it.ofSeries })).also {
-                // se la pagina del gioco non ha risposto si riprova la prossima volta
-                if (page == null || it.page != null) indexCache[k] = it
+            val few = home.cards.count { !it.ofSeries } < WikiIndex.FEW
+            val more = if (few) runCatching { topics(api, g) }.getOrDefault(emptyList()) else emptyList()
+            WikiIndex.withTopics(home, more).also {
+                // se la pagina del gioco o gli argomenti non hanno risposto si riprova la prossima volta
+                if (it.cards.isNotEmpty() && (page == null || it.page != null)) indexCache[k] = it
             }
         }
     }

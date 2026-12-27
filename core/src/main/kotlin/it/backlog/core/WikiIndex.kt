@@ -31,7 +31,7 @@ object WikiIndex {
     private const val MAX_CARDS = 40
     private val SERVICE_NS = Regex("(?i)^(special|speciale|project|help|aiuto|user|utente|template|mediawiki|file|forum|board|blog|user blog|guidelines|message wall|support|module|talk|w|wikipedia|mb|[^:]*wiki)( talk)?:.*")
     private val SERVICE = Regex(
-        "(?i)^(search|toolbox|languages|navigation|site navigation|community|community portal|meta|help|social( media)?|similar wikis|related wikis|partner.*|affiliate.*|gamepedia|wiki\\.gg|" +
+        "(?i)^(search|toolbox|languages|navigation|site navigation|browse|(wiki )?community|community (portal|rules)|wiki|rules and guidelines|meta|help|social( media)?|similar wikis|related wikis|partner.*|affiliate.*|gamepedia|wiki\\.gg|" +
             "getting involved|image requests|wiki maintenance|maintenance|policies|policy|rules|wiki rules|guidelines|editing.*|contribut.*|staff|admin.*|discord|forums?|about|updates?|(game )?versions?|" +
             "main page|random page|recent changes|recent.*|image gallery|videos?|images?|files?|polls?|blogs?|news|official.*|external.*|templates?|sandbox|cargo.*|style guide|.* wiki|to ?do.*|wanted.*)$",
     )
@@ -40,7 +40,7 @@ object WikiIndex {
     /** Parti di una pagina che non sono argomenti di gioco. */
     private val NOT_TOPIC = Regex(
         "(?i)\\b(story|plot|synopsis|setting|development|reception|references?|notes?|footnotes|external|gallery|galleries|trailers?|videos?|credits|see also|version|versions|updates?|patch|media|soundtrack|" +
-            "music|pre-?release|trivia|staff|sales|requirements|purchase|editions?|names?|languages?|etymology|cast|voice|errors|glitches|quotes|sources|awards|legacy|marketing|localization|differences|changes|bugs|appearances|links|releases?|poll|staff|differenze|promotion.*|merchandise|navigation|(further |game )?info(rmation)?|listings|nomenclature|speedruns?|ports|remakes|brands|description|features|news|featured|did you know|credits|projects|recommendations)\\b",
+            "music|pre-?release|trivia|staff|sales|requirements|purchase|editions?|names?|languages?|etymology|cast|voice|errors|glitches|quotes|sources|awards|legacy|marketing|localization|differences|changes|bugs|appearances|links|releases?|poll|staff|differenze|promotion.*|merchandise|navigation|(further |game )?info(rmation)?|listings|nomenclature|speedruns?|ports|remakes|brands|description|features|news|controvers.*|criticism|you shouldn.?t see this|transcripts?|timeframe|featured|did you know|credits|projects|recommendations)\\b",
     )
 
     // ---------------------------------------------------------------- menu del sito
@@ -53,9 +53,13 @@ object WikiIndex {
             val depth = m.groupValues[1].length
             val raw = m.groupValues[2].replace("[[", "").replace("]]", "")
             if (raw.isEmpty()) continue
-            val left = raw.substringBefore('|').trim(); val right = raw.substringAfter('|', "").trim()
+            // certi menu contengono HTML nelle etichette: "<a class="disabled">Gear</a>"
+            fun plain(s: String) = if ('<' in s) Jsoup.parse(s).text().trim() else s.trim()
+            val left = plain(raw.substringBefore('|')); val right = plain(raw.substringAfter('|', ""))
             val (t, cat) = target(left) ?: (null to false)
             val label = right.ifEmpty { (t ?: left).substringAfterLast('#') }.replace('_', ' ')
+                // chiave di un menu senza traduzione: "Useful-pages"
+                .let { if (t == null || depth == 1 && right.isEmpty()) it.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ") else it }
             if ("{{" in label || label.isEmpty()) continue
             while (stack.size > depth) stack.removeAt(stack.lastIndex)
             val n = Node(label, t, cat, heading = depth == 1 && right.isEmpty())
@@ -84,10 +88,29 @@ object WikiIndex {
         private val foreign = otherNames.mapNotNull { n -> fold(n).split(" ").lastOrNull { it.length >= 5 && it !in mine && it !in topicWords } }.toSet()
 
         private val short = (id.shortNames().map { fold(it) }).toSet()
+        private val folded = titles.map { arabic(fold(it)) }
+        /** Sulla wiki di un gioco il seguito si riconosce dal numero ("Slay the Spire 2") o dalla sigla delle sue pagine ("StS2:Acts"). */
+        private fun sequel(name: String): Boolean {
+            Regex("^(?!DLC|NPC|FAQ|PV[PE])([A-Z][A-Za-z]?[A-Z]?[A-Z])(\\d*):\\S").find(name)?.let { m ->
+                val (letters, n) = m.destructured
+                return folded.none { t ->
+                    var i = 0
+                    for (ch in t) if (i < letters.length && ch == letters[i].lowercaseChar()) i++
+                    i == letters.length && t.split(" ").lastOrNull { it.all(Char::isDigit) }.orEmpty() == n
+                }
+            }
+            val f = arabic(fold(name))
+            return folded.isNotEmpty() && folded.all { t ->
+                val words = t.split(" "); val mine = words.last().toIntOrNull()
+                val base = if (mine != null) words.dropLast(1).joinToString(" ") else t
+                val n = f.removePrefix("$base ").takeIf { base.isNotEmpty() && it != f }?.substringBefore(' ')?.toIntOrNull()
+                n != null && n in 1..20 && n != (mine ?: 1)
+            }
+        }
         fun isGame(name: String) = titles.any { titleSimilarity(name.substringBefore(" ("), it) >= 0.85 } || fold(name) in short
         fun about(name: String): GameIdentity.About {
             if (isGame(name)) return GameIdentity.About.THIS
-            if (own) return if (others.owns(name.replace(Regex("[:–—]"), " ").replace(Regex("\\s+"), " ")) || fold(name).split(" ").any { it in foreign }) GameIdentity.About.OTHER else GameIdentity.About.NONE
+            if (own) return if (sequel(name) || others.owns(name.replace(Regex("[:–—]"), " ").replace(Regex("\\s+"), " ")) || fold(name).split(" ").any { it in foreign }) GameIdentity.About.OTHER else GameIdentity.About.NONE
             return id.about(name).first
         }
         fun other(n: Node): Boolean {
@@ -138,6 +161,15 @@ object WikiIndex {
         val t = title.substringAfter(": ").takeIf { ": " in title && GuideTopics.looksAcronym(title.substringBefore(": ")) && it.isNotBlank() } ?: title
         return Card(t.replaceFirstChar(Char::uppercase), e, ofSeries, topicOf(t))
     }
+
+    /** Se la wiki non ha un menu per questo gioco valgono gli argomenti di Esplora, e in mancanza anche quelli di tutta la serie. */
+    fun withTopics(home: Home, topics: List<GuideTopics.Found>): Home {
+        val (series, mine) = home.cards.partition { it.ofSeries }
+        fun cards(ofSeries: Boolean) = topics.filter { it.ofSeries == ofSeries }.map { f -> Card(f.category, listOf(Entry(f.category, f.category, true)), ofSeries, f.topic) }
+        val own = mine + if (mine.size < FEW) cards(false) else emptyList()
+        return home.copy(cards = merge(own + series + if (own.size + series.size < FEW) cards(true) else emptyList()))
+    }
+    const val FEW = 4
 
     /** Argomento riconosciuto ("Bosses" -> Boss), per icona e nome italiano. */
     fun topicOf(title: String): GuideTopics.Topic? = GuideTopics.TOPICS.map { it to GuideTopics.matchScore(title, it) }.filter { it.second >= 3 }.maxByOrNull { it.second }?.first

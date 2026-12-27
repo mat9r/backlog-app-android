@@ -80,7 +80,7 @@ class Collaudo {
         }
         appendLine("  temi: " + l.joinToString("; ") { "${it.topic.key}=${it.category}(${it.size})${if (it.ofSeries) "*" else ""}" })
         val ti = System.currentTimeMillis()
-        val home = runCatching { WikiIndex.load(get(w0.api), s.titles, w0.own, w0.page) }.getOrElse { appendLine("!! ERRORE indice $it"); null }
+        val home = runCatching { WikiIndex.withTopics(WikiIndex.load(get(w0.api), s.titles, w0.own, w0.page), l) }.getOrElse { appendLine("!! ERRORE indice $it"); null }
         if (home != null) {
             val mine = home.cards.filter { !it.ofSeries }
             if (home.cards.isEmpty()) appendLine("!! INDICE vuoto") else if (mine.isEmpty()) appendLine("!! INDICE solo serie")

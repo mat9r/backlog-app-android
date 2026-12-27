@@ -78,6 +78,7 @@ import coil.request.ImageRequest
 import it.backlog.app.BacklogApp
 import it.backlog.app.data.GuideRepo
 import it.backlog.core.InteractiveMap
+import it.backlog.core.NetError
 import it.backlog.core.PersonalMap
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -107,16 +108,22 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
     var img by remember { mutableStateOf<ImageBitmap?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    val imageUrl = if (source is MapSource.Personal) personal?.immagine else wikiMap?.imageUrl
+    var bgIndex by remember { mutableIntStateOf(0) }
+    // sfondo scelto (superficie, sotterranei…): cambiano immagine, riquadro e segnaposti
+    val wikiView = wikiMap?.let { full -> if (full.backgrounds.size > 1) full.withBackground(bgIndex, full.markers) else full }
+    val imageUrl = if (source is MapSource.Personal) personal?.immagine else wikiView?.imageUrl
 
     LaunchedEffect(source, retry) {
         err = null
         if (source is MapSource.Wiki) {
-            try { wikiMap = guide.map(api, source.title) } catch (e: Exception) { err = "Mappa non disponibile: controlla la connessione." }
+            try { wikiMap = guide.map(api, source.title) } catch (e: Exception) {
+                err = if (e is NetError && e.code == -1) "Questa mappa non si può mostrare: ${e.message}." else "Mappa non disponibile: controlla la connessione."
+            }
         }
     }
     LaunchedEffect(imageUrl, retry) {
         val pm = personal
+        img = null
         var url = imageUrl ?: return@LaunchedEffect
         if (pm != null) url = guide.ensureMapImage(gameId, pm) ?: run { err = "L'immagine di questa mappa non c'è più (le immagini della galleria non sono nel backup)."; return@LaunchedEffect }
         try {
@@ -126,7 +133,7 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
         } catch (e: Exception) { err = "Non riesco a caricare l'immagine della mappa." }
     }
 
-    val m: InteractiveMap? = personal?.toInteractive() ?: wikiMap
+    val m: InteractiveMap? = personal?.toInteractive() ?: wikiView
     val foundKey = when (source) { is MapSource.Personal -> personal?.foundKey ?: ""; is MapSource.Wiki -> source.title }
     val found = data.trovati[foundKey].orEmpty().toSet()
     var hidden by remember { mutableStateOf(setOf<String>()) }
@@ -172,14 +179,20 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
             return@Scaffold
         }
         val cats = m.categories.associateBy { it.id }
-        val visible = m.markers.filter { it.category !in hidden && !(hideFound && it.id in found) }
+        // solo i segnaposti che cadono sull'immagine: quelli con coordinate sbagliate non finiscono più sui bordi
+        val onMap = if (personal != null) m.markers else m.shown
+        val visible = onMap.filter { it.category !in hidden && !(hideFound && it.id in found) }
         Column(Modifier.padding(pad).fillMaxSize()) {
+            val bgs = wikiMap?.backgrounds.orEmpty()
+            if (bgs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                bgs.forEachIndexed { i, b -> FilterChip(i == bgIndex, { if (i != bgIndex) { bgIndex = i; selId = null } }, label = { Text(b.name.ifEmpty { "Mappa ${i + 1}" }) }) }
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(hideFound, { hideFound = !hideFound }, label = { Text("Nascondi trovati") })
                 m.categories.forEach { c ->
-                    val all = m.markers.count { it.category == c.id }
+                    val all = onMap.count { it.category == c.id }
                     if (all == 0 && personal == null) return@forEach
-                    val got = m.markers.count { it.category == c.id && it.id in found }
+                    val got = onMap.count { it.category == c.id && it.id in found }
                     FilterChip(
                         c.id !in hidden, { hidden = if (c.id in hidden) hidden - c.id else hidden + c.id },
                         leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(parseColor(c.color))) },
@@ -191,7 +204,7 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 MapCanvas(m, bmp, visible, found, cats, onMarker = { selId = it.id }, onLongPress = if (personal != null) { fx: Double, fy: Double -> adding = fx to fy } else null)
                 Text(
-                    "${found.size}/${m.markers.size} trovati · " + if (personal != null) "tieni premuto per aggiungere un segnaposto" else "due dita per lo zoom, doppio tocco per avvicinare",
+                    "${onMap.count { it.id in found }}/${onMap.size} trovati · " + if (personal != null) "tieni premuto per aggiungere un segnaposto" else "due dita per lo zoom, doppio tocco per avvicinare",
                     fontSize = 11.sp, color = Color.White,
                     modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x990F1118)).padding(horizontal = 8.dp, vertical = 3.dp),
                 )

@@ -15,6 +15,8 @@ data class GuideData(
     val sitoUfficiale: String? = null,
     /** true quando le fonti sono già state cercate automaticamente (per non rifarlo a ogni apertura) */
     val fontiCercate: Boolean = false,
+    /** versione della ricerca delle fonti: quando la ricerca migliora, le guide si aggiornano da sole */
+    val fontiVersione: Int = 0,
     val checklist: List<CheckItem> = emptyList(),
     /** titolo della mappa -> id dei segnaposti segnati come trovati */
     val trovati: Map<String, List<String>> = emptyMap(),

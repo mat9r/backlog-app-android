@@ -21,31 +21,59 @@ class GameLinks(private val net: Net) {
         val fandomTitle: String?,
         val officialSite: String?,
         val labelEn: String? = null,
+        /** tutte le wiki Fandom del gioco indicate da Wikidata, la più adatta per prima */
+        val fandomApis: List<String> = emptyList(),
     )
 
     private fun wd(params: String): JsonObject =
         JSON.parseToJsonElement(net.getOrCache("https://www.wikidata.org/w/api.php?format=json&$params", MediaWiki.HEADERS)) as JsonObject
 
-    /** Cerca il gioco su Wikidata: prima con il codice Steam (sicuro), poi per titolo. */
-    fun find(g: Game): Links? {
+    /** Scheda di un elemento da un indirizzo con cache (regge molto meglio i limiti di richieste di Wikidata). */
+    private fun entity(id: String): JsonObject? = runCatching {
+        val o = JSON.parseToJsonElement(net.getOrCache("https://www.wikidata.org/wiki/Special:EntityData/$id.json", MediaWiki.HEADERS)) as JsonObject
+        (o["entities"] as? JsonObject)?.values?.firstOrNull() as? JsonObject
+    }.getOrNull()
+
+    /** Cerca il gioco su Wikidata: prima con il codice Steam (sicuro), poi per titolo (anche in inglese). */
+    fun find(g: Game, extraTitles: List<String> = emptyList()): Links? {
         val ids = LinkedHashSet<String>()
         g.steamId?.let { sid ->
-            val o = wd("action=query&list=search&srsearch=${NintendoEu.enc("haswbstatement:P1733=$sid")}&srlimit=3")
-            ((o["query"] as? JsonObject)?.get("search") as? JsonArray).orEmpty().forEach { (it as? JsonObject)?.get("title").s().takeIf { t -> t.startsWith("Q") }?.let(ids::add) }
+            runCatching {
+                val o = wd("action=query&list=search&srsearch=${NintendoEu.enc("haswbstatement:P1733=$sid")}&srlimit=3")
+                ((o["query"] as? JsonObject)?.get("search") as? JsonArray).orEmpty().forEach { (it as? JsonObject)?.get("title").s().takeIf { t -> t.startsWith("Q") }?.let(ids::add) }
+            }
         }
-        for (lang in listOf("it", "en")) {
-            if (ids.size >= 6) break
-            val o = wd("action=wbsearchentities&search=${NintendoEu.enc(g.titolo.take(80))}&language=$lang&uselang=$lang&type=item&limit=7")
-            (o["search"] as? JsonArray).orEmpty().forEach { (it as? JsonObject)?.get("id").s().takeIf { t -> t.isNotEmpty() }?.let(ids::add) }
+        var lastError: Exception? = null
+        val titles = (listOf(g.titolo) + extraTitles).filter { it.isNotBlank() }.distinct()
+        for (t in titles) for (lang in listOf("it", "en")) {
+            if (ids.size >= 8) break
+            try {
+                val o = wd("action=wbsearchentities&search=${NintendoEu.enc(t.take(80))}&language=$lang&uselang=$lang&type=item&limit=7")
+                (o["search"] as? JsonArray).orEmpty().forEach { (it as? JsonObject)?.get("id").s().takeIf { x -> x.isNotEmpty() }?.let(ids::add) }
+            } catch (e: Exception) { lastError = e }
         }
-        if (ids.isEmpty()) return null
-        val ents = wd("action=wbgetentities&ids=${ids.take(12).joinToString("|")}&props=claims|sitelinks|labels&languages=it|en")
-        return pick(g, ents, ids.toList())
+        // Wikipedia trova anche titoli scritti in modo diverso, e ogni voce porta il codice Wikidata del gioco
+        for (t in titles.take(2)) for (lang in listOf("en", "it")) {
+            if (ids.size >= 10) break
+            try { Wikipedia.searchGames(net, lang, t).take(3).mapNotNull { it.qid }.forEach { ids += it } } catch (e: Exception) { lastError = lastError ?: e }
+        }
+        if (ids.isEmpty()) { lastError?.let { throw it }; return null }
+        // "mul" = nomi uguali in tutte le lingue (es. "Elden Ring"): senza, molti giochi non si riconoscono
+        val ents: JsonObject = runCatching {
+            wd("action=wbgetentities&ids=${ids.take(12).joinToString("|")}&props=claims|sitelinks|labels|aliases&languages=mul|en|it")
+        }.getOrElse {
+            // Wikidata limita le richieste: si leggono le prime schede dagli indirizzi con cache
+            JsonObject(mapOf("entities" to JsonObject(ids.take(4).mapNotNull { id -> entity(id)?.let { id to it } }.toMap())))
+        }
+        return pick(g, ents, ids.toList(), extraTitles)
     }
 
     companion object {
         /** Tipi di elemento Wikidata accettati: videogioco, serie di videogiochi, espansione, remake/remaster. */
-        private val GAME_TYPES = setOf("Q7889", "Q7058673", "Q209163", "Q21125433", "Q16070115", "Q1066707", "Q865493", "Q64170203")
+        private val GAME_TYPES = setOf("Q7889", "Q7058673", "Q209163", "Q21125433", "Q16070115", "Q1066707", "Q865493", "Q64170203", "Q4393107", "Q111223304")
+        /** Wiki Fandom generiche (non del singolo gioco), da usare solo se non c'è di meglio. */
+        val GENERIC_WIKIS = setOf("video-games", "videogames", "nintendo", "gaming", "games", "playstation", "xbox", "sega", "capcom", "steam", "videogame", "video-game-databank", "videogamedatabank", "gameshub", "vgfaq", "nintendoswitch", "switch", "community")
+        fun isGeneric(api: String?) = api != null && GENERIC_WIKIS.any { g -> api.contains("//$g.fandom.com") || api.contains(".$g.fandom.com") }
         private fun JsonElement?.s(): String = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content.orEmpty()
 
         private fun claimStrings(e: JsonObject, prop: String): List<String> =
@@ -58,37 +86,63 @@ class GameLinks(private val net: Net) {
                 }
             }
 
-        fun pick(g: Game, ents: JsonObject, order: List<String>): Links? {
+        /** Tutti i nomi di un elemento: etichette (anche "mul"), alias e titoli delle voci di Wikipedia. */
+        fun names(e: JsonObject): List<String> {
+            val out = ArrayList<String>()
+            (e["labels"] as? JsonObject)?.values?.forEach { out += (it as? JsonObject)?.get("value").s() }
+            (e["aliases"] as? JsonObject)?.values?.forEach { l -> (l as? JsonArray)?.forEach { out += (it as? JsonObject)?.get("value").s() } }
+            (e["sitelinks"] as? JsonObject)?.let { sl -> listOf("enwiki", "itwiki").forEach { k -> out += ((sl[k] as? JsonObject)?.get("title")).s().substringBefore(" (") } }
+            return out.filter { it.isNotBlank() }.distinct()
+        }
+
+        /** Wiki Fandom indicate da Wikidata (P4073), in ordine: inglese e specifica del gioco prima, generiche in fondo. */
+        fun rankWikis(ids: List<String>, title: String): List<String> {
+            val words = baseTitle(title).split(" ").filter { it.length >= 3 }
+            return ids.distinct().sortedWith(compareBy<String>(
+                { it.substringAfterLast('.').lowercase() in GENERIC_WIKIS },
+                { it.contains('.') || it.contains('/') },                 // versioni in altre lingue dopo
+                { id -> -words.count { w -> id.lowercase().contains(w) } },
+            ))
+        }
+
+        fun pick(g: Game, ents: JsonObject, order: List<String>, extraTitles: List<String> = emptyList()): Links? {
             val map = ents["entities"] as? JsonObject ?: return null
-            val k = titleKey(g.titolo)
+            val keys = (listOf(g.titolo) + extraTitles).map { titleKey(it) }.filter { it.isNotEmpty() }.toSet()
             data class C(val id: String, val e: JsonObject, val score: Int)
             val cands = order.mapIndexedNotNull { i, id ->
                 val e = map[id] as? JsonObject ?: return@mapIndexedNotNull null
                 val types = claimStrings(e, "P31")
                 if (types.none { it in GAME_TYPES }) return@mapIndexedNotNull null
-                val labels = (e["labels"] as? JsonObject)?.values?.map { (it as? JsonObject)?.get("value").s() }.orEmpty()
+                val nm = names(e).map { titleKey(it) }
                 val steam = g.steamId != null && g.steamId in claimStrings(e, "P1733")
-                val exact = labels.any { titleKey(it) == k }
+                val exact = nm.any { it in keys }
+                // titolo con sottotitolo diverso o edizione: tutte le parole del nome sono nel titolo
+                // titolo scritto in modo diverso (ordine delle parole, sottotitolo, edizione): basta che si somiglino molto
+                val all = listOf(g.titolo) + extraTitles
+                val close = !exact && names(e).any { n -> all.any { t -> titleSimilarity(n, t) >= 0.6 } }
                 val fandom = claimStrings(e, "P4073").isNotEmpty()
-                C(id, e, (if (steam) 100 else 0) + (if (exact) 50 else 0) + (if ("Q7889" in types) 10 else 0) + (if (fandom) 5 else 0) - i)
+                C(id, e, (if (steam) 100 else 0) + (if (exact) 50 else if (close) 30 else 0) + (if ("Q7889" in types) 10 else 0) + (if (fandom) 5 else 0) - i)
             }
-            val best = cands.filter { it.score >= 50 || cands.size == 1 && it.score >= 10 }.maxByOrNull { it.score } ?: return null
+            val best = cands.filter { it.score >= 30 || cands.size == 1 && it.score >= 10 }.maxByOrNull { it.score } ?: return null
             val e = best.e
             val sl = e["sitelinks"] as? JsonObject
             fun site(k2: String) = ((sl?.get(k2) as? JsonObject)?.get("title")).s().ifEmpty { null }
-            val fandomId = claimStrings(e, "P4073").firstOrNull()
-            val article = claimStrings(e, "P6262").firstOrNull()
-            val label = ((e["labels"] as? JsonObject)?.let { it["it"] ?: it["en"] } as? JsonObject)?.get("value").s()
-            // P6262 è "wiki:Titolo_della_pagina"
-            val fandomFromArticle = article?.substringBefore(':', "")?.ifEmpty { null }
-            val wikiId = fandomId ?: fandomFromArticle
+            val labels = e["labels"] as? JsonObject
+            fun label(l: String) = ((labels?.get(l) as? JsonObject)?.get("value")).s().ifEmpty { null }
+            val enName = label("en") ?: label("mul") ?: site("enwiki")?.substringBefore(" (")
+            val wikis = rankWikis(claimStrings(e, "P4073"), enName ?: g.titolo)
+            val articles = claimStrings(e, "P6262")
+            val wikiId = wikis.firstOrNull() ?: articles.firstOrNull()?.substringBefore(':', "")?.ifEmpty { null }
+            // P6262 è "wiki:Titolo_della_pagina": si prende quello della wiki scelta
+            val article = articles.firstOrNull { it.substringBefore(':') == wikiId } ?: articles.firstOrNull { wikiId == null }
             return Links(
-                wikidata = best.id, label = label.ifEmpty { g.titolo },
+                wikidata = best.id, label = label("it") ?: enName ?: g.titolo,
                 wikipediaIt = site("itwiki"), wikipediaEn = site("enwiki"),
                 fandomApi = wikiId?.let { MediaWiki.fandom(it) },
-                fandomTitle = article?.substringAfter(':')?.replace('_', ' ')?.takeIf { fandomFromArticle == null || fandomFromArticle == wikiId },
+                fandomTitle = article?.substringAfter(':')?.replace('_', ' '),
                 officialSite = claimStrings(e, "P856").firstOrNull(),
-                labelEn = ((e["labels"] as? JsonObject)?.get("en") as? JsonObject)?.get("value").s().ifEmpty { null },
+                labelEn = enName,
+                fandomApis = wikis.map { MediaWiki.fandom(it) },
             )
         }
     }
@@ -99,16 +153,31 @@ data class WikiArticle(val lang: String, val title: String, val url: String, val
 
 object Wikipedia {
     /** Se Wikidata non trova il gioco: ricerca su Wikipedia, accettando solo un titolo che inizia come quello del gioco. */
-    fun search(net: Net, lang: String, title: String): String? {
+    /** Risultato di una ricerca di videogiochi su Wikipedia: titolo della voce e codice Wikidata. */
+    data class Hit(val title: String, val qid: String?, val score: Double)
+
+    /**
+     * Cerca il gioco su Wikipedia e tiene solo le voci di videogiochi con un titolo abbastanza simile
+     * (non serve che sia identico: edizioni, sottotitoli e ordine delle parole cambiano da un paese all'altro).
+     */
+    fun searchGames(net: Net, lang: String, title: String): List<Hit> {
         val extra = if (lang == "it") "videogioco" else "video game"
-        val url = "https://$lang.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&list=search&srlimit=5&srsearch=" +
-            NintendoEu.enc("$title $extra")
+        val url = "https://$lang.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&generator=search&gsrlimit=8" +
+            "&prop=pageprops|description&ppprop=wikibase_item&gsrsearch=" + NintendoEu.enc("$title $extra")
         val o = JSON.parseToJsonElement(net.getOrCache(url, MediaWiki.HEADERS)) as JsonObject
-        val k = titleKey(title)
-        return ((o["query"] as? JsonObject)?.get("search") as? JsonArray).orEmpty()
-            .mapNotNull { ((it as? JsonObject)?.get("title") as? JsonPrimitive)?.content }
-            .firstOrNull { t -> titleKey(t.substringBefore(" (")) == k }
+        val pages = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        return pages.sortedBy { (it["index"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 99 }.mapNotNull { p ->
+            val t = (p["title"] as? JsonPrimitive)?.content ?: return@mapNotNull null
+            val desc = fold((p["description"] as? JsonPrimitive)?.content)
+            val qid = ((p["pageprops"] as? JsonObject)?.get("wikibase_item") as? JsonPrimitive)?.content
+            val isGame = desc.contains("video") || desc.contains("gioco") || t.contains("videogioco") || t.contains("video game") || desc.isEmpty()
+            if (!isGame || desc.contains("series") || desc.contains("serie") || desc.contains("film") || desc.contains("character") || desc.contains("personaggio")) return@mapNotNull null
+            val sc = titleSimilarity(t.substringBefore(" ("), title)
+            if (sc < 0.5) null else Hit(t, qid, sc)
+        }.sortedByDescending { it.score }
     }
+
+    fun search(net: Net, lang: String, title: String): String? = searchGames(net, lang, title).firstOrNull()?.title
 
     fun article(net: Net, lang: String, title: String): WikiArticle? {
         val url = "https://$lang.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=extracts|pageimages" +

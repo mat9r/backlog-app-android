@@ -15,12 +15,15 @@ object WikiFinder {
         val tail = title.split(Regex("[:–—]| - "), limit = 2).getOrNull(1)?.let { baseTitle(it) }.orEmpty()
         val noThe = full.removePrefix("the legend of ").removePrefix("the ")
         val out = LinkedHashSet<String>()
-        for (b in listOf(full, noThe, head, head.removePrefix("the legend of ").removePrefix("the "), tail)) {
+        // anche le prime parole del titolo: "Elden Ring Nightreign" -> eldenring, "Mario Kart World" -> mariokart
+        val words = noThe.split(" ").filter { it.isNotBlank() }
+        val prefixes = listOfNotNull(words.take(2).joinToString(" ").takeIf { words.size > 2 }, words.firstOrNull()?.takeIf { it.length >= 5 && words.size > 1 })
+        for (b in listOf(full, noThe, head, head.removePrefix("the legend of ").removePrefix("the "), tail) + prefixes) {
             if (b.length < 3) continue
             out += b.replace(" ", "")
             out += b.replace(" ", "-")
         }
-        return out.filter { it.length in 3..40 && it.all { c -> c.isLetterOrDigit() || c == '-' } }.take(8)
+        return out.filter { it.length in 3..40 && it.all { c -> c.isLetterOrDigit() || c == '-' } }.take(12)
     }
 
     fun candidates(title: String, known: List<String> = emptyList()): List<String> {

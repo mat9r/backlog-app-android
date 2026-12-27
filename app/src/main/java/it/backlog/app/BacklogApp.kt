@@ -12,6 +12,7 @@ import it.backlog.app.data.SessionManager
 import it.backlog.app.data.SelfUpdate
 import it.backlog.app.work.Updater
 import it.backlog.core.BROWSER_UA
+import it.backlog.core.WIKI_UA
 import okhttp3.OkHttpClient
 
 class BacklogApp : Application(), ImageLoaderFactory {
@@ -42,7 +43,10 @@ class BacklogApp : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient {
             OkHttpClient.Builder().addInterceptor { chain ->
-                chain.proceed(chain.request().newBuilder().header("User-Agent", BROWSER_UA).build())
+                // le immagini delle wiki (Fandom in particolare) rifiutano un finto Chrome: lì l'app si presenta per quello che è
+                val host = chain.request().url.host
+                val wiki = host.endsWith("nocookie.net") || host.endsWith("fandom.com") || host.contains("wiki")
+                chain.proceed(chain.request().newBuilder().header("User-Agent", if (wiki) WIKI_UA else BROWSER_UA).build())
             }.build()
         }
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.2).build() }

@@ -100,7 +100,7 @@ fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> 
     var searching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(g?.id) {
-        if (g != null && !data.fontiCercate) { searching = true; runCatching { guide.ensureSources(g) }; searching = false }
+        if (g != null && (!data.fontiCercate || data.fontiVersione < GuideRepo.SOURCES_VERSION)) { searching = true; runCatching { guide.ensureSources(g) }; searching = false }
     }
     Scaffold(topBar = {
         Column {

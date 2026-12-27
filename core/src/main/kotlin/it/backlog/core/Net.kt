@@ -10,6 +10,9 @@ import java.util.concurrent.TimeUnit
 /** Errore di rete con il codice HTTP (0 = nessuna risposta), per poter dire all'utente cosa non ha funzionato. */
 class NetError(val code: Int, msg: String) : IOException(msg)
 
+/** Identità per le wiki e per Wikimedia: sono servizi che chiedono alle app di presentarsi con un nome proprio. */
+const val WIKI_UA = "IlMioBacklog/0.2 (app Android personale)"
+
 const val BROWSER_UA =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
@@ -53,15 +56,26 @@ class Net(val client: OkHttpClient = defaultClient()) {
     } catch (e: IOException) { null }
 
     private fun exec(req: Request): String {
-        try {
-            client.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) throw NetError(r.code, "HTTP ${r.code} da ${req.url.host}")
-                return r.body?.string().orEmpty()
+        // "Troppe richieste" (429) o servizio occupato (503): si riprova un paio di volte, aspettando quanto chiede il server
+        var attempt = 0
+        while (true) {
+            try {
+                client.newCall(req).execute().use { r ->
+                    if (r.isSuccessful) return r.body?.string().orEmpty()
+                    if ((r.code == 429 || r.code == 503) && attempt < 3) {
+                        val wait = r.header("Retry-After")?.toLongOrNull()?.coerceIn(1, 20) ?: (2L shl attempt)
+                        attempt++
+                        Thread.sleep(wait * 1000)
+                        return@use null
+                    }
+                    throw NetError(r.code, "HTTP ${r.code} da ${req.url.host}")
+                } ?: continue
+            } catch (e: NetError) { throw e } catch (e: InterruptedException) { throw NetError(0, "interrotto") } catch (e: IOException) {
+                throw NetError(0, "${req.url.host} non raggiungibile (${e.javaClass.simpleName})")
             }
-        } catch (e: NetError) { throw e } catch (e: IOException) {
-            throw NetError(0, "${req.url.host} non raggiungibile (${e.javaClass.simpleName})")
         }
     }
+
 
     companion object {
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

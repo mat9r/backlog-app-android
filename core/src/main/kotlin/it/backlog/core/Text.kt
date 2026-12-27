@@ -35,3 +35,19 @@ fun cleanTitle(s: String): String = s.replace(TM, "").replace(' ', ' ').replace
 
 /** Le prime 4 cifre di una data o di un testo che contiene un anno plausibile. */
 fun yearOf(s: String?): Int? = s?.let { Regex("\\b(19[7-9]\\d|20\\d\\d)\\b").find(it)?.groupValues?.get(1)?.toInt() }
+
+/**
+ * Quanto si somigliano due titoli di giochi (0..1): parole in comune sul totale, con i numeri che devono coincidere
+ * ("Hades" e "Hades II" non sono lo stesso gioco) e senza contare l'ordine delle parole ("Pokémon Leggende Z-A" =
+ * "Leggende Pokémon: Z-A").
+ */
+fun titleSimilarity(a: String, b: String): Double {
+    fun toks(s: String) = baseTitle(s).replace(Regex("\\b(ii)\\b"), "2").replace(Regex("\\b(iii)\\b"), "3").replace(Regex("\\b(iv)\\b"), "4")
+        .replace(Regex("\\b(the|of|a|il|la|lo|di|de|and|e)\\b"), " ").split(" ").filter { it.isNotBlank() }.toSet()
+    val ta = toks(a); val tb = toks(b)
+    if (ta.isEmpty() || tb.isEmpty()) return 0.0
+    val numA = ta.filter { it.all(Char::isDigit) }.toSet(); val numB = tb.filter { it.all(Char::isDigit) }.toSet()
+    if (numA != numB) return 0.0
+    val common = ta.intersect(tb).size.toDouble()
+    return common / maxOf(ta.size, tb.size)
+}

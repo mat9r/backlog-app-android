@@ -32,6 +32,7 @@ import it.backlog.app.ui.GuideScreen
 import it.backlog.app.ui.MapScreen
 import it.backlog.app.ui.WebScreen
 import it.backlog.app.ui.CategoryScreen
+import it.backlog.app.ui.GuideSearchScreen
 import it.backlog.app.ui.KeepScreenOn
 import it.backlog.app.ui.SessionBar
 import it.backlog.app.ui.PlayingScreen
@@ -138,10 +139,19 @@ private fun App(vm: MainViewModel = viewModel()) {
             navArgument("api") { type = NavType.StringType; defaultValue = "" },
             navArgument("t") { type = NavType.StringType; defaultValue = "" },
         )
-        composable("guida/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+        composable("cerca/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+            val id = e.arguments?.getString("id").orEmpty()
+            GuideSearchScreen(
+                id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) },
+                onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") },
+            )
+        }
+        composable("guida/{id}?tab={tab}", arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("tab") { type = NavType.IntType; defaultValue = 0 })) { e ->
             val id = e.arguments?.getString("id").orEmpty()
             GuideScreen(
-                id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) },
+                startTab = e.arguments?.getInt("tab") ?: 0,
+                onSearch = { nav.navigate("cerca/$id") },
+                gameId = id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) },
                 onMap = { a, t -> nav.navigate(mapRoute(id, a, t)) },
                 onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") },
                 onCategory = { a, c -> nav.navigate("categoria/$id?api=${Uri.encode(a)}&c=${Uri.encode(c)}") },
@@ -267,6 +277,7 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
             composable("ingioco") {
                 PlayingScreen(
                     games, onGuide = { id -> root.navigate("guida/$id") }, onOpenGame = open,
+                    onExplore = { id -> root.navigate("guida/$id?tab=1") },
                     onPage = { id, a, t -> root.navigate("wiki/$id?api=${Uri.encode(a)}&t=${Uri.encode(t)}") },
                     onPersonalMap = { id, m -> root.navigate("mappamia/$id?m=${Uri.encode(m)}") },
                     onOpenFile = { f -> root.navigate("web?u=" + Uri.encode(f)) },

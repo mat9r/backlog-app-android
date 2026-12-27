@@ -90,13 +90,13 @@ private val TABS = listOf("Panoramica", "Esplora", "Wiki", "Mappe", "Progressi",
 /** Guida di un gioco: Wikipedia, wiki del gioco, mappe interattive, checklist e obiettivi, link utili. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> Unit, onMap: (String, String) -> Unit, onPersonalMap: (String) -> Unit, onCategory: (String, String) -> Unit = { _, _ -> }) {
+fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> Unit, onMap: (String, String) -> Unit, onPersonalMap: (String) -> Unit, onCategory: (String, String) -> Unit = { _, _ -> }, onSearch: () -> Unit = {}, startTab: Int = 0) {
     val app = LocalContext.current.applicationContext as BacklogApp
     val guide = app.guide
     val games by app.repo.games.collectAsState(initial = null)
     val g = games?.firstOrNull { it.id == gameId }
     val data by guide.data(gameId).collectAsState()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var searching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(g?.id) {
@@ -107,6 +107,7 @@ fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> 
             TopAppBar(
                 title = { Text(g?.titolo?.let { "Guida · $it" } ?: "Guida", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } },
+                actions = { IconButton(onSearch) { Icon(Icons.Filled.Search, "Cerca nella guida") } },
             )
             ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                 TABS.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) }

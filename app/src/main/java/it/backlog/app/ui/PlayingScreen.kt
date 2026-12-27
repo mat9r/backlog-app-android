@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import it.backlog.core.PlayTime
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +50,7 @@ import it.backlog.core.Stato
  */
 @Composable
 fun PlayingScreen(
-    games: List<Game>?, onGuide: (String) -> Unit, onOpenGame: (String) -> Unit,
+    games: List<Game>?, onGuide: (String) -> Unit, onOpenGame: (String) -> Unit, onExplore: (String) -> Unit = {},
     onPage: (String, String, String) -> Unit, onPersonalMap: (String, String) -> Unit, onOpenFile: (String) -> Unit,
     contentPadding: PaddingValues,
 ) {
@@ -70,7 +71,7 @@ fun PlayingScreen(
                 }
             }
         }
-        items(playing, key = { it.id }) { g -> PlayingCard(g, onGuide, onOpenGame, onPage, onPersonalMap) { openMaps(g) } }
+        items(playing, key = { it.id }) { g -> PlayingCard(g, onGuide, onOpenGame, onPage, onPersonalMap, onExplore) { openMaps(g) } }
         if (webPages.isNotEmpty()) item {
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -97,11 +98,12 @@ fun PlayingScreen(
 @Composable
 private fun PlayingCard(
     g: Game, onGuide: (String) -> Unit, onOpenGame: (String) -> Unit,
-    onPage: (String, String, String) -> Unit, onPersonalMap: (String, String) -> Unit, onWebMaps: () -> Unit,
+    onPage: (String, String, String) -> Unit, onPersonalMap: (String, String) -> Unit, onExplore: (String) -> Unit, onWebMaps: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as BacklogApp
     val guide = app.guide
     val d by guide.data(g.id).collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     SectionCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -175,11 +177,25 @@ private fun PlayingCard(
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
+            d.checklist.firstOrNull { !it.fatto }?.let { next ->
+                val left = d.checklist.count { !it.fatto }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(false, { v ->
+                        scope.launch { guide.update(g.id) { dd -> dd.copy(checklist = dd.checklist.map { if (it.id == next.id) it.copy(fatto = v) else it }) } }
+                    })
+                    Column(Modifier.weight(1f)) {
+                        Text("Prossimo: " + next.testo, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.then(next.pagina?.let { pg -> d.wikiApi?.let { a -> Modifier.clickable { onPage(g.id, a, pg) } } } ?: Modifier))
+                        Text("ne restano $left" + (next.gruppo?.let { " · $it" } ?: ""), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             d.diario.firstOrNull()?.takeIf { it.testo.isNotEmpty() }?.let { n ->
                 Text("✎ " + n.testo, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ onGuide(g.id) }) { Text("Guida") }
+                OutlinedButton({ onExplore(g.id) }) { Text("Esplora") }
                 OutlinedButton(onWebMaps) { Text("Mappe") }
                 d.mappe.forEach { pm -> OutlinedButton({ onPersonalMap(g.id, pm.id) }) { Text(pm.nome, maxLines = 1) } }
                 d.wikiWeb.forEach { l -> OutlinedButton({ uri.openUri(l.url) }) { Text(l.nome, maxLines = 1) } }

@@ -6,7 +6,8 @@ package it.backlog.core
  */
 object GuideTopics {
     data class Topic(val key: String, val label: String, val emoji: String, val words: List<String>)
-    data class Found(val topic: Topic, val category: String, val size: Int, val alternatives: List<Pair<String, Int>>)
+    /** [ofSeries]: la categoria raccoglie le pagine di tutti i giochi della serie, non solo di questo. */
+    data class Found(val topic: Topic, val category: String, val size: Int, val alternatives: List<Pair<String, Int>>, val ofSeries: Boolean = false)
 
     val TOPICS = listOf(
         Topic("boss", "Boss", "👑", listOf("boss", "bosses", "boss fights", "boss battles", "jefes")),
@@ -28,8 +29,12 @@ object GuideTopics {
     private val MODIFIERS = mapOf("boss" to "boss", "bosses" to "boss", "enemy" to "mostri", "enemies" to "mostri", "hostile" to "mostri", "monster" to "mostri")
 
     /** Parole e sigle che identificano il gioco, con un peso: il sottotitolo distingue il gioco dagli altri della serie. */
-    fun gameWeights(titles: List<String>): Map<String, Int> {
+    fun gameWeights(titles: List<String>, siteName: String = ""): Map<String, Int> {
         val out = LinkedHashMap<String, Int>()
+        // le parole del titolo che non sono nel nome della wiki distinguono il gioco: "Silksong" sulla Hollow Knight Wiki
+        val site = fold(siteName).split(" ").toSet()
+        if (siteName.isNotEmpty()) for (t in titles) for (w in baseTitle(t).split(" "))
+            if (w !in site && w !in GENERIC && (w.length >= 4 || w.any(Char::isDigit) || ROMAN.matches(w))) out[w] = 3
         for (t in titles.filter { it.isNotBlank() }) {
             val parts = t.split(Regex("[:–—]| - "), limit = 2)
             val words = baseTitle(t).split(" ").filter { it.isNotEmpty() && it !in GENERIC }
@@ -46,6 +51,8 @@ object GuideTopics {
         }
         return out
     }
+
+    private val ROMAN = Regex("(ii|iii|iv|vi|vii|viii|ix|xi|xii|xiii|xiv|xv|xvi)")
 
     fun gameTokens(titles: List<String>): Set<String> = gameWeights(titles).keys
 
@@ -137,8 +144,12 @@ object GuideTopics {
         return Kind.Generic
     }
 
-    fun find(categories: List<Pair<String, Int>>, titles: List<String>): List<Found> {
-        val weights = gameWeights(titles)
+    /**
+     * @param own la wiki è dedicata a questo gioco; se copre una serie, le categorie senza il nome del gioco
+     * vengono segnate come "di tutta la serie".
+     */
+    fun find(categories: List<Pair<String, Int>>, titles: List<String>, siteName: String = "", own: Boolean = true): List<Found> {
+        val weights = gameWeights(titles, siteName)
         val tokens = weights.keys
         val cats = categories.filter { it.second > 0 }.distinctBy { it.first }
         val kinds = cats.associate { it.first to kind(it.first, titles, weights) }.toMutableMap()
@@ -166,13 +177,13 @@ object GuideTopics {
             ).map { it.first }.filter { it.first !in used }
             val best = sorted.firstOrNull() ?: return@mapNotNull null
             used += best.first
-            Found(topic, best.first, best.second, sorted.drop(1).take(6))
+            Found(topic, best.first, best.second, sorted.drop(1).take(6), ofSeries = !own && kinds[best.first] !is Kind.Specific)
         }
     }
 }
 
 /** Categorie da esaminare: l'elenco generale della wiki più quelle che nominano il gioco (cercate per titolo e sigla). */
-fun GuideTopics.allFor(w: MediaWiki, titles: List<String>): List<Pair<String, Int>> {
+fun GuideTopics.allFor(w: MediaWiki, titles: List<String>, siteName: String = ""): List<Pair<String, Int>> {
     val general = runCatching { w.categories() }.getOrDefault(emptyList())
     val queries = LinkedHashSet<String>()
     for (t in titles) {
@@ -182,7 +193,7 @@ fun GuideTopics.allFor(w: MediaWiki, titles: List<String>): List<Pair<String, In
     }
     // sigle ("totk", "mhs3"): sono le chiavi che non sono parole del titolo
     val words = titles.flatMap { baseTitle(it).split(" ") }.toSet()
-    gameWeights(titles).filter { (k, v) -> v >= 3 && k.length in 3..6 && k !in words }.keys.take(3).forEach { queries += it }
+    gameWeights(titles, siteName).filter { (k, v) -> v >= 3 && k.length in 3..6 && k !in words }.keys.take(3).forEach { queries += it }
     val specific = queries.take(5).flatMap { q -> runCatching { w.searchCategories(q) }.getOrDefault(emptyList()) }.toMutableList()
     // categorie con la sigla della serie davanti ("MHST3 Monsters", "XC3 Bosses"): le iniziali delle prime due parole
     for (t in titles.take(1)) {

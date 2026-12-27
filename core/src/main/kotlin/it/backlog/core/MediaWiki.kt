@@ -158,6 +158,23 @@ class MediaWiki(private val net: Net, val api: String) {
         return (st?.get("articles") as? JsonPrimitive)?.intOrNull ?: 0
     }
 
+    /**
+     * La pagina del gioco su questa wiki, se c'è: titolo identico (anche tramite redirect) oppure molto simile
+     * tra i risultati della ricerca. È la prova che la wiki parla davvero del gioco.
+     */
+    fun gamePage(titles: List<String>): String? {
+        val asked = titles.flatMap { t -> listOf(t, "$t (game)", "$t (video game)") }.map { it.replace(Regex("[|\\[\\]{}<>#]"), " ").trim() }.filter { it.isNotEmpty() }.distinct().take(20)
+        if (asked.isEmpty()) return null
+        val o = call("action=query&redirects=1&titles=${NintendoEu.enc(asked.joinToString("|"))}")
+        ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .firstOrNull { !it.containsKey("missing") && !it.containsKey("invalid") && (it["ns"] as? JsonPrimitive)?.intOrNull == 0 }?.let { return it.s("title") }
+        for (t in titles.take(3)) {
+            runCatching { search(t, 8) }.getOrDefault(emptyList())
+                .firstOrNull { h -> titleSimilarity(h.title.substringBefore(" ("), t) >= 0.85 }?.let { return it.title }
+        }
+        return null
+    }
+
     /** Un blocco di titoli di tutte le pagine (senza i redirect). -> (titoli, segnalibro per il blocco successivo o null) */
     fun allPages(cont: String?): Pair<List<String>, String?> {
         val o = call("action=query&list=allpages&apnamespace=0&apfilterredir=nonredirects&aplimit=500" + (cont?.let { "&apcontinue=" + NintendoEu.enc(it) } ?: ""))

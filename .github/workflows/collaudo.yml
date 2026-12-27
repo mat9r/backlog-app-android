@@ -1,0 +1,39 @@
+name: Collaudo guide
+
+# Prova la ricerca delle guide sulle wiki vere, per un lungo elenco di giochi. Non pubblica nessuna versione dell'app.
+on:
+  push:
+    branches: [collaudo]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collaudo
+  cancel-in-progress: true
+
+jobs:
+  collaudo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Collaudo sulle wiki vere
+        env:
+          COLLAUDO: "1"
+          PARTE: ${{ matrix.parte }}
+          PARTI: "8"
+        run: ./gradlew :core:test --tests "*Collaudo*" --no-daemon -q
+      - name: Rapporto
+        if: always()
+        run: echo "INIZIO-RAPPORTO"; cat core/build/collaudo.txt

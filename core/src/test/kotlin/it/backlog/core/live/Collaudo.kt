@@ -2,6 +2,10 @@ package it.backlog.core.live
 
 import it.backlog.core.Game
 import it.backlog.core.GuideTopics
+import it.backlog.core.GuideData
+import it.backlog.core.GameIdentity
+import it.backlog.core.sameNumbers
+import it.backlog.core.withSources
 import it.backlog.core.MapFinder
 import it.backlog.core.MediaWiki
 import it.backlog.core.Net
@@ -33,12 +37,12 @@ class Collaudo {
         val shard = System.getenv("PARTE")?.toIntOrNull() ?: 0
         val shards = System.getenv("PARTI")?.toIntOrNull() ?: 1
         // GIOCHI="A|B" prova solo quelli (per ricontrollare in fretta una correzione)
-        val games = (System.getenv("GIOCHI")?.takeIf { it.isNotBlank() }?.split("|") ?: javaClass.getResource("/giochi.txt")!!.readText().lines()).map { it.trim() }.filter { it.isNotEmpty() }
+        val games = (System.getenv("GIOCHI")?.takeIf { it.isNotBlank() }?.split("|") ?: javaClass.getResource("/" + (System.getenv("ELENCO")?.ifBlank { null } ?: "giochi") + ".txt")!!.readText().lines()).map { it.trim() }.filter { it.isNotEmpty() }
             .filterIndexed { i, _ -> i % shards == shard }
         val ex = Executors.newFixedThreadPool(1)
         val res = games.map { t -> ex.submit(Callable { runCatching { report(net, t) }.getOrElse { "## $t\n!! ERRORE $it" } }) }.map { it.get() }
         ex.shutdown()
-        val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! QUASI", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! ERRORE", "!! RETE")
+        val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! QUASI", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! GUIDA NON", "!! NUMERO", "!! ERRORE", "!! RETE")
         val sum = "Giochi: ${games.size}\n" + bad.joinToString("\n") { b -> "$b: ${res.count { r -> r.contains(b) }}" }
         File("build/collaudo.txt").apply { parentFile.mkdirs() }.writeText(sum + "\n\n" + res.joinToString("\n") + "\nRIFIUTI " + codes.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(30) + "\nRICHIESTE " + sites.values.sumOf { it[0] } + " " + sites.entries.sortedByDescending { it.value[1] }.take(12).map { "${it.key} n=${it.value[0]} ms=${it.value[1]}" })
         println(sum)
@@ -49,13 +53,19 @@ class Collaudo {
         val t0 = System.currentTimeMillis()
         val wikis = ConcurrentHashMap<String, MediaWiki>()
         val get = { a: String -> wikis.getOrPut(a) { MediaWiki(net, a) } }
-        val s = SourceFinder(net, get).find(Game(id = "x", titolo = title))
+        // metà dei seguiti parte da una guida "rovinata", con salvati il titolo e la pagina del capitolo precedente
+        val before = title.hashCode().takeIf { it % 2 == 0 }?.let { GameIdentity.seriesName(title) }?.let { GuideData(titoloEn = it, wikiTitle = it) }
+        val s = SourceFinder(net, get).find(Game(id = "x", titolo = title), before?.titoloEn)
+        val after = (before ?: GuideData()).withSources(s, emptyList(), 1)
+        if (before != null) appendLine("  guida rovinata con «${before.titoloEn}» -> en=${after.titoloEn} pagina=${after.wikiTitle}")
+        if (before != null && s.reached && (after.titoloEn == before.titoloEn || after.wikiTitle == before.titoloEn)) appendLine("!! GUIDA NON CORRETTA")
+        s.links?.labelEn?.let { en -> if (!sameNumbers(en, title)) appendLine("!! NUMERO DIVERSO $en") }
         if (!s.reached) appendLine("!! RETE")
         if (s.links == null) appendLine("!! SENZA GIOCO")
         if (s.wikipediaIt == null && s.wikipediaEn == null) appendLine("!! SENZA WIKIPEDIA")
         appendLine("  gioco=${s.links?.wikidata} en=${s.links?.labelEn} | wp=${s.wikipediaIt} / ${s.wikipediaEn} | titoli=${s.titles}")
         s.wikis.forEach { appendLine("  wiki ${it.score} ${if (it.own) "SUA" else "serie"} ${it.api} «${it.name}» art=${it.articles} propri=${it.specific} pagina=${it.page}") }
-        val w0 = s.wikis.firstOrNull() ?: run { appendLine("!! SENZA WIKI"); return@buildString }
+        val w0 = s.wikis.firstOrNull() ?: run { appendLine("!! SENZA WIKI ${s.rejected}"); return@buildString }
         val t1 = System.currentTimeMillis()
         val f = runCatching { GuideTopics.find(GuideTopics.allFor(get(w0.api), s.titles, w0.own, w0.page), s.titles, w0.name, w0.own, w0.api, w0.page) }
         f.exceptionOrNull()?.let { appendLine("!! ERRORE categorie $it") }

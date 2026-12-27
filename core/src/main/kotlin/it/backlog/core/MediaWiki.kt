@@ -242,6 +242,20 @@ class MediaWiki(private val net: Net, val api: String) {
         }.distinct()
     }
 
+    /**
+     * Una pagina che nomina il gioco nel titolo, anche fuori dallo spazio principale: alcune wiki tengono il seguito in
+     * una sezione a parte ("Slay the Spire 2:Cards"). Si preferisce il titolo più corto.
+     */
+    fun pageNaming(title: String): String? {
+        val q = title.replace(Regex("[|\\[\\]{}<>#\":]"), " ").trim()
+        val o = call("action=query&list=search&srnamespace=*&srlimit=50&srprop=&srsearch=" + NintendoEu.enc("intitle:\"$q\""))
+        return ((o["query"] as? JsonObject)?.get("search") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            // solo contenuti: niente file, modelli, utenti e discussioni
+            .filter { (it["ns"] as? JsonPrimitive)?.intOrNull.let { ns -> ns == 0 || ns != null && ns >= 100 && ns % 2 == 0 } }
+            .mapNotNull { it.s("title") }.filter { fold(it).startsWith(fold(q)) && !isServicePage(it) && !it.startsWith("Map:") && !it.contains('/') }
+            .minByOrNull { it.length }
+    }
+
     /** Titolo vero di una pagina (seguendo i redirect) oppure null se non esiste. */
     fun resolve(title: String): String? {
         val o = call("action=query&redirects=1&titles=${NintendoEu.enc(title.replace(Regex("[|\\[\\]{}<>#]"), " "))}")
@@ -357,7 +371,7 @@ class MediaWiki(private val net: Net, val api: String) {
     companion object {
         val HEADERS = mapOf("Api-User-Agent" to WIKI_UA, "User-Agent" to WIKI_UA)
 
-        fun isServicePage(t: String) = Regex("(?i)mixin|(^|:)(my|test|meu|new) ?(map|mapa)$|/doc$|legend|template|sandbox|/test|(^|[:/])fragments?/|preset|/include").containsMatchIn(t)
+        fun isServicePage(t: String) = Regex("(?i)mixin|(^|:)(my|test|meu|new|example) ?(map|mapa)$|/doc$|legend|template|sandbox|/test|(^|[:/])fragments?/|preset|/include").containsMatchIn(t)
 
         fun parseImages(o: JsonObject): List<WikiImage> {
             val pages = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }

@@ -10,6 +10,9 @@ on:
       giochi:
         description: "Solo questi giochi, separati da | (vuoto = tutti)"
         default: ""
+      elenco:
+        description: "giochi = i più famosi, giochi-nuovi = mai usati per le correzioni"
+        default: "giochi"
 
 permissions:
   contents: read
@@ -40,6 +43,7 @@ jobs:
           PARTE: ${{ matrix.parte }}
           PARTI: "12"
           GIOCHI: ${{ inputs.giochi }}
+          ELENCO: ${{ inputs.elenco }}
         run: ./gradlew :core:test --tests "*Collaudo*" --no-daemon -q
       - name: Rapporto
         if: always()

@@ -90,7 +90,7 @@ object GuideTopics {
         return weights.entries.sumOf { (t, w) -> if (t in words && w >= 2) w else 0 }
     }
 
-    private val NOT_ACRONYMS = setOf("NPC", "NPCs", "DLC", "DLCs", "RPG", "HP", "MP", "AI", "UI", "XP", "EXP", "TV", "PC", "US", "UK", "EU", "JP")
+    private val NOT_ACRONYMS = setOf("NPC", "NPCs", "DLC", "DLCs", "RPG", "HP", "MP", "AI", "UI", "XP", "EXP", "TV", "PC", "DS", "3DS", "GBA", "GBC", "GB", "NES", "SNES", "N64", "PS", "PS1", "PS2", "PS3", "PS4", "PS5", "PSP", "VR", "HD", "MMO", "OST", "US", "UK", "EU", "JP")
 
     /** "MHST3", "XC3FR", "TOTK", "BotW": sigla di un gioco usata come prefisso delle categorie. */
     fun looksAcronym(w: String): Boolean {
@@ -119,7 +119,9 @@ object GuideTopics {
         }
         return titles.any { t ->
             val parts = t.split(Regex("[:–—]| - "), limit = 2)
-            listOfNotNull(t, parts[0], parts.getOrNull(1)).any { x -> val ws = words(x); ws.isNotEmpty() && rec(0, ws, 0) }
+            // la sigla della sola prima parte ("DS" = "Digimon Story") indica la serie, non il gioco, a meno che abbia il numero
+            val head = parts[0].takeIf { parts.size == 1 || a.any(Char::isDigit) }
+            listOfNotNull(t, head, parts.getOrNull(1)).any { x -> val ws = words(x); ws.isNotEmpty() && rec(0, ws, 0) }
         }
     }
 

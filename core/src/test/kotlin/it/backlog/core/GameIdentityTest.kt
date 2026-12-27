@@ -61,6 +61,10 @@ class NomiBreviTest {
         assertTrue(w.isThis("The Witcher 3 locations")); assertTrue(!w.isThis("The Witcher 2 locations"))
     }
     @Test fun sigleDiAltriGiochi() {
+        val ow = GameIdentity(listOf("The Outer Worlds 2"), "The Outer Worlds Wiki", "https://theouterworlds.fandom.com/api.php")
+        assertTrue(!ow.isThis("2-Handed melee weapons (The Outer Worlds)")); assertTrue(ow.isThis("Locations (The Outer Worlds 2)"))
+        assertTrue(!GameIdentity(listOf("Digimon Story: Time Stranger"), "DigimonWiki", "https://digimon.fandom.com/api.php").isThis("Characters in Digimon World DS"))
+        assertEquals("Slay the Spire", GameIdentity.seriesName("Slay the Spire 2")); assertEquals(null, GameIdentity.seriesName("Elden Ring"))
         val m = GameIdentity(listOf("Monster Hunter Stories 3: Twisted Reflection"), "Monster Hunter Wiki", "https://monsterhunter.fandom.com/api.php")
         assertTrue(m.isThis("MHST3 Weapons")); assertTrue(!m.isThis("MH3 Armor")); assertTrue(!m.isThis("MHS2 Armor"))
         val b = GameIdentity(listOf("Baldur's Gate 3"), "Baldur's Gate Wiki", "https://baldursgate.fandom.com/api.php")

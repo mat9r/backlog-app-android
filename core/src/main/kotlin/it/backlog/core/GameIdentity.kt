@@ -46,6 +46,11 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
         if (good.isNotEmpty()) return About.THIS to 20 + good.maxOf { it.length }
         // gli anni tra parentesi ("Resident Evil 4 (2005)") non sono numeri della serie
         val cat = tokens(name.replace(Regex("\\((19|20)\\d\\d[^)]*\\)"), " "))
+        // "2-Handed weapons (The Outer Worlds)": tra parentesi c'è il primo capitolo, quel 2 non è del titolo
+        Regex("\\(([^)]*)\\)").findAll(name).map { tokens(it.groupValues[1]) }.lastOrNull { it.isNotEmpty() }?.let { q ->
+            val named = parsed.filter { t -> t.dist.isNotEmpty() && t.dist.all { it in q } || t.all.any { !isNum(it) && it in q } }
+            if (named.isNotEmpty() && q.none(::isNum) && parsed.all { it.nums.isNotEmpty() } && parsed.none { t -> t.subs.any { q.containsAll(it) } }) return About.OTHER to 0
+        }
         val nums = cat.filter(::isNum).toSet()
         if (nums.any { it !in allNums }) return About.OTHER to 0
         var best = 0
@@ -92,6 +97,11 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
             val main = ws.dropLast(1).filter { fold(it) !in STOP }
             val acr = if (main.size >= 3) main.joinToString("") { it.take(1).uppercase() } + " " + num else null
             return listOfNotNull(head.takeIf { it != title.trim() }, acr)
+        }
+        /** Nome della serie di un seguito numerato: "Slay the Spire 2" -> "Slay the Spire". */
+        fun seriesName(title: String): String? {
+            val ws = title.split(Regex("[:–—]| - "))[0].trim().split(" ").filter { it.isNotBlank() }
+            return ws.dropLast(1).joinToString(" ").takeIf { ws.size >= 2 && (ws.last().all(Char::isDigit) || ROMAN.matches(ws.last())) }
         }
         /** Sigla tutta attaccata: "Baldur's Gate 3" -> "BG3". */
         fun compact(title: String): String? {

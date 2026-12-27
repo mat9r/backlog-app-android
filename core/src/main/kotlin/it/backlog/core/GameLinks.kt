@@ -113,15 +113,17 @@ class GameLinks(private val net: Net) {
             ))
         }
 
-        fun pick(g: Game, ents: JsonObject, order: List<String>, extraTitles: List<String> = emptyList()): Links? {
+        fun pick(g: Game, ents: JsonObject, order: List<String>, otherTitles: List<String> = emptyList()): Links? {
+            // un altro nome con numeri diversi è di un altro capitolo
+            val extraTitles = otherTitles.filter { sameNumbers(it, g.titolo) }
             val map = ents["entities"] as? JsonObject ?: return null
-            val keys = (listOf(g.titolo) + extraTitles).map { titleKey(it) }.filter { it.isNotEmpty() }.toSet()
+            val keys = (listOf(g.titolo) + extraTitles).map { arabic(titleKey(it)) }.filter { it.isNotEmpty() }.toSet()
             data class C(val id: String, val e: JsonObject, val score: Int)
             val cands = order.mapIndexedNotNull { i, id ->
                 val e = map[id] as? JsonObject ?: return@mapIndexedNotNull null
                 val types = claimStrings(e, "P31")
                 if (types.none { it in GAME_TYPES }) return@mapIndexedNotNull null
-                val nm = names(e).map { titleKey(it) }
+                val nm = names(e).map { arabic(titleKey(it)) }
                 val steam = g.steamId != null && g.steamId in claimStrings(e, "P1733")
                 val exact = nm.any { it in keys }
                 // titolo con sottotitolo diverso o edizione: tutte le parole del nome sono nel titolo
@@ -131,7 +133,8 @@ class GameLinks(private val net: Net) {
                 val fandom = claimStrings(e, "P4073").isNotEmpty()
                 C(id, e, (if (steam) 100 else 0) + (if (exact) 50 else if (close) 30 else 0) + (if ("Q7889" in types) 10 else 0) + (if (fandom) 5 else 0) - i)
             }
-            val best = cands.filter { it.score >= 30 || cands.size == 1 && it.score >= 10 }.maxByOrNull { it.score } ?: return null
+            // un solo candidato con un nome diverso non basta: sarebbe un altro gioco
+            val best = cands.filter { it.score >= 25 }.maxByOrNull { it.score } ?: return null
             val e = best.e
             val sl = e["sitelinks"] as? JsonObject
             fun site(k2: String) = ((sl?.get(k2) as? JsonObject)?.get("title")).s().ifEmpty { null }

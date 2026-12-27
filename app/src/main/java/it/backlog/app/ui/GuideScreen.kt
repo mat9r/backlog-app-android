@@ -160,7 +160,7 @@ private fun Overview(g: Game, data: GuideData, searching: Boolean, onRetry: () -
                             searching -> Hint("Cerco il gioco su Wikidata e Wikipedia…")
                             failed -> Hint("Wikipedia non risponde: controlla la connessione.")
                             data.fontiCercate -> Hint("Non ho trovato una voce di Wikipedia per questo gioco. Puoi comunque usare le schede Wiki, Mappe e Progressi.")
-                            else -> Hint("Apro la guida…")
+                            else -> Hint("Wikipedia o le wiki non hanno risposto. Riprovo la prossima volta che apri la guida, oppure tocca «Cerca di nuovo».")
                         }
                         if (!searching) OutlinedButton(onRetry) { Text("Cerca di nuovo") }
                     }

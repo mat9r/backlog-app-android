@@ -30,15 +30,24 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
         val wikis: List<Checked>,
         /** false = la rete non ha risposto: conviene riprovare più tardi */
         val reached: Boolean,
+        /** wiki esaminate e scartate, con il motivo */
+        val rejected: Map<String, String> = emptyMap(),
     )
+
+    private val why = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun no(api: String, reason: String): Checked? { why[api] = reason; return null }
 
     /** true se qualche wiki ha detto "troppe richieste" o è caduta la connessione durante la ricerca */
     @Volatile private var busy = false
 
     fun find(g: Game, titleEn: String? = null, extraApis: List<String> = emptyList()): Sources {
-        val linksR = runCatching { GameLinks(net).find(g, listOfNotNull(titleEn)) }
+        why.clear()
+        // decide il titolo scritto dall'utente. Quello inglese salvato in passato può essere sbagliato: serve solo se il
+        // primo non basta e se ha gli stessi numeri ("Minecraft Dungeons" non è "Minecraft Dungeons 2")
+        val old = titleEn?.takeIf { sameNumbers(it, g.titolo) }
+        val linksR = runCatching { GameLinks(net).find(g) ?: old?.let { GameLinks(net).find(g, listOf(it)) } }
         val links = linksR.getOrNull()
-        val titles = listOfNotNull(links?.labelEn, titleEn, links?.label, g.titolo).map { cleanTitle(it) }.filter { it.isNotBlank() }.distinctBy { titleKey(it) }
+        val titles = listOfNotNull(links?.labelEn, old.takeIf { links == null }, links?.label, g.titolo).map { cleanTitle(it) }.filter { it.isNotBlank() }.distinctBy { titleKey(it) }
         // se Wikidata conosce la voce in una lingua, l'altra non esiste: cercarla darebbe la voce di un altro gioco
         val known = links?.wikipediaIt != null || links?.wikipediaEn != null
         // (salvo un rinvio: su Wikipedia "Persona 5 Royal" porta alla voce "Persona 5", che ne parla)
@@ -49,7 +58,7 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
         // se una wiki non ha risposto e non se ne è trovata nessuna, la ricerca non vale come definitiva
         // e nemmeno se Wikidata e Wikipedia hanno rifiutato tutto: le wiki trovate si usano, ma la prossima volta si riprova
         val reached = !(busy && wikis.none { it.own || it.specific > 0 }) && (linksR.isSuccess || it0 != null || en0 != null)
-        return Sources(links, titles, it0, en0, wikis, reached)
+        return Sources(links, titles, it0, en0, wikis, reached, why.toMap())
     }
 
     /** Tutte le wiki candidate (Wikidata, wiki di serie, indirizzi probabili), verificate e in ordine di utilità. */
@@ -87,22 +96,24 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
     /** Controlla una wiki: null se non risponde, è vuota, è un'altra (reindirizzata) o non parla del gioco. */
     fun check(api: String, titles: List<String>, trusted: Boolean = false, knownPage: String? = null): Checked? {
         // su una wiki generica ("Video Game Databank") una pagina sul gioco non basta a farne una guida
-        if (GameLinks.isGeneric(api)) return null
+        if (GameLinks.isGeneric(api)) return no(api, "generica")
         val s = wiki(api).site()
         val host = java.net.URI(api).host
         // un indirizzo Fandom inesistente finisce su Community Central, uno rinominato sulla wiki vera: si usa quello vero
         val real = runCatching { java.net.URI(s.base).host }.getOrNull() ?: host
         val api2 = if (real != host && real.endsWith(".fandom.com")) api.replaceFirst(host, real) else api
-        if (GameLinks.isGeneric(api2)) return null
-        if (s.lang.isNotEmpty() && !(s.lang.startsWith("en") || s.lang.startsWith("it"))) return null
+        if (GameLinks.isGeneric(api2)) return no(api, "generica")
+        if (s.lang.isNotEmpty() && !(s.lang.startsWith("en") || s.lang.startsWith("it"))) return no(api, "lingua ${s.lang}")
         val w = wiki(api2)
         val label = java.net.URI(api2).host.removePrefix("www.").substringBefore('.').replace("-", "")
         val own = isOwn(s.name, titles) || titles.any { baseTitle(it).replace(" ", "") == label } || runCatching { onlyGame(w, s.name, titles) }.getOrDefault(false)
         val articles = w.articleCount()
-        if (articles < 15) return null
+        if (articles < 15) return no(api, "$articles articoli")
         val page = w.gamePage(titles + listOfNotNull(knownPage))
+            // la wiki della serie può parlare di un seguito senza una pagina con il suo titolo esatto
+            ?: titles.takeIf { l -> !own && isOwn(s.name, l.mapNotNull(GameIdentity::seriesName)) }?.firstNotNullOfOrNull { t -> runCatching { w.pageNaming(t) }.getOrNull() }
         // un nome uguale non basta se la wiki è minuscola e non ha nemmeno la pagina del gioco
-        if (page == null && (!own || articles < 100)) return null
+        if (page == null && (!own || articles < 100)) return no(api, "${s.name}: nessuna pagina del gioco")
         // la grandezza conta fino a un certo punto: un'enciclopedia enorme non è una guida migliore
         val size = (Math.log10(minOf(articles, 500) + 1.0) * 14 + Math.log10(articles + 1.0) * 2).toInt()
         val score = (if (own) 30 else 0) + 25 + (GameIdentity(titles, s.name, api2).overlap() * 40).toInt() + size +
@@ -137,21 +148,28 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
  */
 fun GuideData.withSources(s: SourceFinder.Sources, web: List<SavedLink>, version: Int): GuideData {
     val ok = s.wikis.map { WikiInfo(it.api, it.name, it.own, it.page) }
+    // la guida era di un altro gioco? (titolo inglese salvato da una versione vecchia che si confondeva)
+    val oldOk = titoloEn == null || s.titles.any { sameNumbers(it, titoloEn) }
+    val newEn = s.links?.labelEn ?: titoloEn?.takeIf { oldOk }
+    val changed = titoloEn != null && newEn?.let { arabic(titleKey(it)) } != arabic(titleKey(titoloEn))
     val used = salvate.isNotEmpty() || trovati.isNotEmpty() || checklist.any { it.pagina != null } || diario.any { it.pagina != null }
-    val keep = wikiApi?.takeIf { wikiScelta || used || ok.isEmpty() }
+    val keep = wikiApi?.takeIf { wikiScelta || (used || ok.isEmpty()) && it !in s.rejected }
     val api = keep ?: ok.firstOrNull()?.api
     // senza risposte dalla rete non si butta via niente
     val found = if (ok.isEmpty() && !s.reached) wikiTrovate else (listOfNotNull(keep) + ok.map { it.api }).distinct()
     return copy(
         wikiApi = api, wikiTrovate = found, wikiVerificate = ok.ifEmpty { wikiVerificate },
-        wikiTitle = if (api == wikiApi && wikiTitle != null) wikiTitle else ok.firstOrNull { it.api == api }?.pagina,
+        // la pagina verificata vince su quella salvata, che poteva essere di un altro gioco
+        wikiTitle = ok.firstOrNull { it.api == api }?.pagina ?: wikiTitle?.takeIf { api == wikiApi && !changed },
         wikiWeb = (wikiWeb + web).distinctBy { it.url },
-        wikidata = s.links?.wikidata ?: wikidata,
+        wikidata = s.links?.wikidata ?: wikidata?.takeIf { !changed },
         // una voce sbagliata trovata in passato viene corretta (o tolta), se la ricerca ha avuto risposta
         wikipediaIt = if (s.wikipediaIt != null || s.wikipediaEn != null) s.wikipediaIt else wikipediaIt,
         wikipediaEn = if (s.wikipediaIt != null || s.wikipediaEn != null) s.wikipediaEn else wikipediaEn,
-        sitoUfficiale = sitoUfficiale ?: s.links?.officialSite,
-        titoloEn = s.links?.labelEn ?: titoloEn,
+        sitoUfficiale = if (changed) s.links?.officialSite else sitoUfficiale ?: s.links?.officialSite,
+        titoloEn = newEn,
+        // anche le mappe web erano cercate con il titolo sbagliato (quelle salvate dall'utente restano)
+        mappeWeb = if (changed) emptyList() else mappeWeb, mapGenie = mapGenie.takeIf { !changed },
         fontiCercate = s.reached, fontiVersione = if (s.reached) version else fontiVersione,
     )
 }

@@ -118,7 +118,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         WikiAdded.Web(link)
     }
 
-    companion object { const val SOURCES_VERSION = 3 }
+    companion object { const val SOURCES_VERSION = 4 }
 
     /** Wiki da aprire nel browser interno: siti-guida noti della serie e wiki di Fextralife. */
     private fun webWikis(titles: List<String>): List<SavedLink> =

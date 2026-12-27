@@ -71,6 +71,7 @@ import it.backlog.core.NintendoEu
 import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
 import it.backlog.core.SavedLink
+import it.backlog.core.GuideTopics
 import it.backlog.core.PlayTime
 import it.backlog.core.Sessione
 import it.backlog.core.VoceDiario
@@ -84,12 +85,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-private val TABS = listOf("Panoramica", "Wiki", "Mappe", "Progressi", "Diario", "Link")
+private val TABS = listOf("Panoramica", "Esplora", "Wiki", "Mappe", "Progressi", "Diario", "Link")
 
 /** Guida di un gioco: Wikipedia, wiki del gioco, mappe interattive, checklist e obiettivi, link utili. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> Unit, onMap: (String, String) -> Unit, onPersonalMap: (String) -> Unit) {
+fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> Unit, onMap: (String, String) -> Unit, onPersonalMap: (String) -> Unit, onCategory: (String, String) -> Unit = { _, _ -> }) {
     val app = LocalContext.current.applicationContext as BacklogApp
     val guide = app.guide
     val games by app.repo.games.collectAsState(initial = null)
@@ -118,10 +119,11 @@ fun GuideScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> 
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
                 0 -> Overview(g, data, searching) { scope.launch { searching = true; runCatching { guide.ensureSources(g, force = true) }; searching = false } }
-                1 -> WikiTab(g, data, searching, onPage)
-                2 -> MapsTab(g, data, onMap, onPersonalMap)
-                3 -> ProgressTab(g, data)
-                4 -> DiaryTab(g, data)
+                1 -> ExploreTab(g, data, searching, onCategory) { tab = 2 }
+                2 -> WikiTab(g, data, searching, onPage)
+                3 -> MapsTab(g, data, onMap, onPersonalMap)
+                4 -> ProgressTab(g, data, onPage)
+                5 -> DiaryTab(g, data)
                 else -> LinksTab(g, data)
             }
         }
@@ -556,7 +558,8 @@ private fun WikiImagePicker(api: String, onDismiss: () -> Unit, onPick: (MediaWi
 
 // ---------------------------------------------------------------- Progressi
 @Composable
-private fun ProgressTab(g: Game, data: GuideData) {
+private fun ProgressTab(g: Game, data: GuideData, onPage: (String, String) -> Unit) {
+    var collapsed by remember { mutableStateOf(setOf<String>()) }
     val app = LocalContext.current.applicationContext as BacklogApp
     val guide = app.guide
     val scope = rememberCoroutineScope()
@@ -591,12 +594,36 @@ private fun ProgressTab(g: Game, data: GuideData) {
                 }, enabled = text.isNotBlank()) { Text("+") }
             }
         }
-        items(data.checklist, key = { "c" + it.id }) { c ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(c.fatto, { v -> scope.launch { guide.update(g.id) { d -> d.copy(checklist = d.checklist.map { if (it.id == c.id) it.copy(fatto = v) else it }) } } })
-                Text(c.testo, modifier = Modifier.weight(1f), color = if (c.fatto) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                IconButton({ scope.launch { guide.update(g.id) { d -> d.copy(checklist = d.checklist.filter { it.id != c.id }) } } }) { Icon(Icons.Filled.Clear, "Elimina") }
+        // voci tue prima, poi i gruppi importati dalla wiki (Boss, Collezionabili…), ognuno con il suo avanzamento
+        val groups = data.checklist.groupBy { it.gruppo }
+        groups.entries.sortedBy { it.key != null }.forEach { (group, list) ->
+            if (group != null) item(key = "cg$group") {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                    Text("$group · ${list.count { it.fatto }}/${list.size}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                    TextButton({ collapsed = if (group in collapsed) collapsed - group else collapsed + group }) { Text(if (group in collapsed) "Mostra" else "Nascondi") }
+                    TextButton({ scope.launch { guide.update(g.id) { d -> d.copy(checklist = d.checklist.filter { it.gruppo != group }) } } }) { Text("Togli", color = LocalPalette.current.danger) }
+                }
+                LinearProgressIndicator(progress = { list.count { it.fatto } / list.size.coerceAtLeast(1).toFloat() }, modifier = Modifier.fillMaxWidth())
             }
+            if (group == null || group !in collapsed) items(list, key = { "c" + it.id }) { c ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(c.fatto, { v -> scope.launch { guide.update(g.id) { d -> d.copy(checklist = d.checklist.map { if (it.id == c.id) it.copy(fatto = v) else it }) } } })
+                    val api = data.wikiApi
+                    val pg = c.pagina
+                    Text(
+                        c.testo, modifier = Modifier.weight(1f).then(if (pg != null && api != null) Modifier.clickable { onPage(api, pg) } else Modifier),
+                        color = when {
+                            c.fatto -> MaterialTheme.colorScheme.onSurfaceVariant
+                            pg != null && api != null -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        textDecoration = if (c.fatto) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                    )
+                    IconButton({ scope.launch { guide.update(g.id) { d -> d.copy(checklist = d.checklist.filter { it.id != c.id }) } } }) { Icon(Icons.Filled.Clear, "Elimina") }
+                }
+            }
+        }
+        if (data.wikiApi != null) item { Hint("Puoi importare intere liste dalla wiki (tutti i boss, i collezionabili…) dalla scheda Esplora.") }
         }
         val mapsFound = data.trovati.filterValues { it.isNotEmpty() }
         if (mapsFound.isNotEmpty()) item {
@@ -823,6 +850,81 @@ private fun DiaryTab(g: Game, data: GuideData) {
     photo?.let { f ->
         androidx.compose.ui.window.Dialog(onDismissRequest = { photo = null }) {
             AsyncImage(f, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().clickable { photo = null })
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Esplora
+/** Argomenti della guida presi dalle categorie della wiki: Boss, Mostri, Armi, Oggetti, Missioni, Luoghi… */
+@Composable
+private fun ExploreTab(g: Game, data: GuideData, searching: Boolean, onCategory: (String, String) -> Unit, goWiki: () -> Unit) {
+    val guide = (LocalContext.current.applicationContext as BacklogApp).guide
+    val api = data.wikiApi
+    var topics by remember(api) { mutableStateOf<List<GuideTopics.Found>?>(null) }
+    var failed by remember(api) { mutableStateOf(false) }
+    var showAll by remember { mutableStateOf(false) }
+    var all by remember(api) { mutableStateOf<List<String>?>(null) }
+    var filter by remember { mutableStateOf("") }
+    var site by remember(api) { mutableStateOf<String?>(null) }
+    LaunchedEffect(api) {
+        if (api == null) return@LaunchedEffect
+        site = guide.siteName(api)
+        val r = runCatching { guide.topics(api, g) }
+        topics = r.getOrNull(); failed = r.isFailure
+    }
+    LaunchedEffect(showAll, api) { if (showAll && api != null && all == null) all = runCatching { guide.allCategories(api) }.getOrDefault(emptyList()) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (api == null) {
+            item {
+                SectionCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Esplora la guida", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Hint(if (searching) "Cerco la wiki del gioco…" else "Qui trovi boss, mostri, armi, oggetti, missioni e luoghi del gioco, presi dalla sua wiki. Prima scegli una wiki da leggere nell'app.")
+                        if (!searching) OutlinedButton(goWiki) { Text("Vai alla scheda Wiki") }
+                    }
+                }
+            }
+            return@LazyColumn
+        }
+        item { Text(site ?: "Wiki", fontWeight = FontWeight.Bold, fontSize = 17.sp); Hint("Tocca un argomento per sfogliarne tutte le pagine; da lì puoi trasformarlo in una checklist.") }
+        val t = topics
+        when {
+            failed -> item { Hint("Non riesco a leggere le categorie della wiki: controlla la connessione.") }
+            t == null -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Hint("Leggo gli argomenti della wiki…") } }
+            t.isEmpty() -> item { Hint("Non ho riconosciuto argomenti tra le categorie di questa wiki: prova \"Tutte le categorie\" qui sotto.") }
+            else -> items(t.chunked(2)) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { f ->
+                        val done = data.checklist.filter { it.gruppo == f.category }
+                        SectionCard(Modifier.weight(1f).clickable { onCategory(api, f.category) }) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(f.topic.emoji, fontSize = 26.sp)
+                                Text(f.topic.label, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2)
+                                Text("${f.size} pagine", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (done.isNotEmpty()) Text("✓ ${done.count { it.fatto }}/${done.size} in checklist", fontSize = 12.sp, color = LocalPalette.current.done.fg)
+                                if (f.category != f.topic.label) Text(f.category, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        val alts = t.orEmpty().flatMap { f -> f.alternatives.take(3).map { it.first } }.distinct()
+        if (alts.isNotEmpty()) item {
+            Text("Altre categorie simili", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                alts.forEach { c -> androidx.compose.material3.AssistChip(onClick = { onCategory(api, c) }, label = { Text(c, maxLines = 1) }) }
+            }
+        }
+        item {
+            TextButton({ showAll = !showAll }) { Text(if (showAll) "Nascondi tutte le categorie" else "Tutte le categorie della wiki") }
+        }
+        if (showAll) {
+            item { OutlinedTextField(filter, { filter = it }, placeholder = { Text("Filtra le categorie") }, singleLine = true, leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth()) }
+            val l = all
+            if (l == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+            else items(l.filter { filter.isBlank() || it.contains(filter.trim(), true) }.take(200)) { c -> PageRow(c, null) { onCategory(api, c) } }
         }
     }
 }

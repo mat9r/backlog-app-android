@@ -227,3 +227,18 @@ class SessionTest {
         assertEquals("1 h 30 min", PlayTime.fmt(90)); assertEquals("1:01:05", PlayTime.clock(3_665_000))
     }
 }
+
+class TopicsTest {
+    @Test fun topics() {
+        val generic = listOf("Bosses" to 40, "Weapons" to 120, "Pages with broken file links" to 300, "Items" to 500, "Boss images" to 30,
+            "Quests" to 80, "Locations" to 60, "Characters" to 90, "Achievements" to 50, "Collectibles" to 12, "Templates" to 99)
+        val f = GuideTopics.find(generic, listOf("Hollow Knight")).associateBy { it.topic.key }
+        assertEquals("Bosses", f["boss"]?.category); assertEquals("Weapons", f["armi"]?.category); assertEquals("Items", f["oggetti"]?.category)
+        assertEquals("Achievements", f["trofei"]?.category); assertTrue("mostri" !in f)
+        val series = listOf("Monsters" to 900, "MHS3 Monsters" to 80, "Monster Hunter Stories 3 Monsties" to 70, "MHWilds Monsters" to 60, "Weapons" to 400, "Stories 3 Weapons" to 40)
+        val s = GuideTopics.find(series, listOf("Monster Hunter Stories 3: Twisted Reflection")).associateBy { it.topic.key }
+        assertTrue(s["mostri"]!!.category in listOf("MHS3 Monsters", "Monster Hunter Stories 3 Monsties"), s["mostri"].toString())
+        assertEquals("Stories 3 Weapons", s["armi"]?.category)
+        assertTrue("mhs3" in GuideTopics.gameTokens(listOf("Monster Hunter Stories 3: Twisted Reflection")))
+    }
+}

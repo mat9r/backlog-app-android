@@ -19,6 +19,9 @@ import it.backlog.core.Wikipedia
 import it.backlog.core.WikiFinder
 import it.backlog.core.MapSites
 import it.backlog.core.WebWikis
+import it.backlog.core.GuideTopics
+import it.backlog.core.Block
+import it.backlog.core.CheckItem
 import it.backlog.core.SavedLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -201,6 +204,49 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
     }
 
     suspend fun siteName(api: String): String? = withContext(Dispatchers.IO) { runCatching { wiki(api).site().name }.getOrNull() }
+
+    // ---------- esplora: argomenti e categorie della wiki ----------
+    private val topicCache = ConcurrentHashMap<String, List<GuideTopics.Found>>()
+    suspend fun topics(api: String, g: Game, force: Boolean = false): List<GuideTopics.Found> = withContext(Dispatchers.IO) {
+        val k = "$api|${g.id}"
+        if (!force) topicCache[k]?.let { return@withContext it }
+        val cats = wiki(api).categories()
+        GuideTopics.find(cats, listOfNotNull(data(g.id).value.titoloEn, g.titolo).distinct()).also { topicCache[k] = it }
+    }
+
+    private val catCache = ConcurrentHashMap<String, List<String>>()
+    suspend fun allCategories(api: String): List<String> = withContext(Dispatchers.IO) {
+        catCache[api] ?: wiki(api).categories(min = 2, pages = 6).sortedByDescending { it.second }.map { it.first }.also { catCache[api] = it }
+    }
+
+    suspend fun members(api: String, category: String, cont: String?): Pair<List<MediaWiki.Member>, String?> =
+        withContext(Dispatchers.IO) { wiki(api).categoryMembers(category, cont) }
+
+    private val summaries = LruCache<String, Triple<String, String, String?>>(60)
+    suspend fun summary(api: String, title: String): Triple<String, String, String?> = withContext(Dispatchers.IO) {
+        summaries.get("$api|$title") ?: run {
+            // senza rete: dalla copia offline, se c'è
+            val r = runCatching { wiki(api).summary(title) }.getOrElse {
+                val p = offline.load(api, title) ?: throw it
+                Triple(p.title, p.blocks.filterIsInstance<Block.Para>().firstOrNull()?.rich?.text.orEmpty().take(700), null)
+            }
+            r.also { summaries.put("$api|$title", it) }
+        }
+    }
+
+    /** Aggiunge pagine alla checklist del gioco (saltando quelle già presenti). -> quante aggiunte */
+    suspend fun addToChecklist(gameId: String, titles: List<String>, group: String?): Int {
+        var added = 0
+        update(gameId) { d ->
+            val have = d.checklist.map { (it.pagina ?: it.testo).lowercase() }.toSet()
+            val nuove = titles.filter { t -> t.lowercase() !in have }.distinct().map { t ->
+                CheckItem(java.util.UUID.randomUUID().toString().take(8), t, false, pagina = t, gruppo = group)
+            }
+            added = nuove.size
+            d.copy(checklist = d.checklist + nuove)
+        }
+        return added
+    }
 
     // ---------- mappe personali ----------
     suspend fun wikiMapImages(api: String): List<MediaWiki.WikiImage> = withContext(Dispatchers.IO) { wiki(api).mapImages() }

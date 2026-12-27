@@ -69,6 +69,55 @@ class MediaWiki(private val net: Net, val api: String) {
         return Page(t, WikiHtml.parse(html, site().base), pageUrl(t), secs)
     }
 
+    data class Member(val title: String, val thumb: String?, val isCategory: Boolean)
+
+    /** Categorie della wiki con almeno [min] pagine (fino a [pages] blocchi da 500). -> (nome senza "Category:", pagine) */
+    fun categories(min: Int = 3, pages: Int = 4): List<Pair<String, Int>> {
+        val out = ArrayList<Pair<String, Int>>()
+        var cont: String? = null
+        var n = 0
+        do {
+            val o = call("action=query&list=allcategories&acprop=size&aclimit=500&acmin=$min" + (cont?.let { "&accontinue=" + NintendoEu.enc(it) } ?: ""))
+            ((o["query"] as? JsonObject)?.get("allcategories") as? JsonArray).orEmpty().forEach { el ->
+                val c = el as? JsonObject ?: return@forEach
+                val name = c.s("category").ifEmpty { c.s("*") }
+                val size = (c["pages"] as? JsonPrimitive)?.intOrNull ?: (c["size"] as? JsonPrimitive)?.intOrNull ?: 0
+                if (name.isNotEmpty()) out += name to size
+            }
+            cont = ((o["continue"] as? JsonObject)?.get("accontinue") as? JsonPrimitive)?.content
+            n++
+        } while (cont != null && n < pages)
+        return out
+    }
+
+    /** Pagine e sottocategorie di una categoria, con le miniature. -> (voci, segnalibro per continuare o null) */
+    fun categoryMembers(category: String, cont: String? = null): Pair<List<Member>, String?> {
+        val cat = if (category.startsWith("Category:", true)) category else "Category:$category"
+        val o = call(
+            "action=query&generator=categorymembers&gcmtitle=${NintendoEu.enc(cat)}&gcmlimit=200&gcmtype=page|subcat&gcmsort=sortkey" +
+                "&prop=pageimages&piprop=thumbnail&pithumbsize=200" + (cont?.let { "&gcmcontinue=" + NintendoEu.enc(it) } ?: ""),
+        )
+        val pages = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val members = pages.map { p ->
+            val ns = (p["ns"] as? JsonPrimitive)?.intOrNull ?: 0
+            val t = p.s("title")
+            Member(if (ns == 14) t.substringAfter(':') else t, (p["thumbnail"] as? JsonObject)?.s("source")?.ifEmpty { null }, ns == 14)
+        }.sortedWith(compareBy({ !it.isCategory }, { it.title.lowercase() }))
+        val next = ((o["continue"] as? JsonObject)?.get("gcmcontinue") as? JsonPrimitive)?.content
+        return members to next
+    }
+
+    /** Anteprima di una pagina: primo paragrafo e prima immagine (per l'anteprima dei link). */
+    fun summary(title: String): Triple<String, String, String?> {
+        val o = call("action=parse&page=${NintendoEu.enc(title)}&prop=text&section=0&redirects=1&disableeditsection=1&disabletoc=1")
+        val p = o["parse"] as? JsonObject ?: throw NetError(-1, "pagina non trovata")
+        val html = p["text"].let { if (it is JsonObject) it.s("*") else (it as? JsonPrimitive)?.content.orEmpty() }
+        val blocks = WikiHtml.parse(html, site().base)
+        val para = blocks.filterIsInstance<Block.Para>().firstOrNull { it.rich.text.length > 40 }?.rich?.text
+            ?: blocks.filterIsInstance<Block.Para>().firstOrNull()?.rich?.text.orEmpty()
+        return Triple(p.s("title").ifEmpty { title }, para.take(700), blocks.imageUrls().firstOrNull())
+    }
+
     /** Numero di pagine di contenuto della wiki (per stimare il download completo). */
     fun articleCount(): Int {
         val o = call("action=query&meta=siteinfo&siprop=statistics")

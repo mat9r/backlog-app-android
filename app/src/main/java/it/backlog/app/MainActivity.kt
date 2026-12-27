@@ -31,6 +31,7 @@ import it.backlog.app.ui.UpdateBanner
 import it.backlog.app.ui.GuideScreen
 import it.backlog.app.ui.MapScreen
 import it.backlog.app.ui.WebScreen
+import it.backlog.app.ui.CategoryScreen
 import it.backlog.app.ui.KeepScreenOn
 import it.backlog.app.ui.SessionBar
 import it.backlog.app.ui.PlayingScreen
@@ -143,6 +144,22 @@ private fun App(vm: MainViewModel = viewModel()) {
                 id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) },
                 onMap = { a, t -> nav.navigate(mapRoute(id, a, t)) },
                 onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") },
+                onCategory = { a, c -> nav.navigate("categoria/$id?api=${Uri.encode(a)}&c=${Uri.encode(c)}") },
+            )
+        }
+        composable(
+            "categoria/{id}?api={api}&c={c}",
+            arguments = listOf(
+                navArgument("id") { type = NavType.StringType },
+                navArgument("api") { type = NavType.StringType; defaultValue = "" },
+                navArgument("c") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) { e ->
+            val id = e.arguments?.getString("id").orEmpty(); val api = e.arguments?.getString("api").orEmpty()
+            CategoryScreen(
+                id, api, e.arguments?.getString("c").orEmpty(), onBack = { nav.popBackStack() },
+                onPage = { t -> nav.navigate(wikiRoute(id, api, t)) },
+                onCategory = { c -> nav.navigate("categoria/$id?api=${Uri.encode(api)}&c=${Uri.encode(c)}") },
             )
         }
         composable("wiki/{id}?api={api}&t={t}", arguments = guideArgs) { e ->

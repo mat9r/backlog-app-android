@@ -105,6 +105,7 @@ class WikiIndexTest {
     @Test fun schedeDoppie() {
         val e = listOf("A", "B", "C").map { WikiIndex.Entry(it, it) }
         val l = WikiIndex.merge(listOf(WikiIndex.Card("Items", e.take(2)), WikiIndex.Card("items", e.drop(2)), WikiIndex.Card("Oggetti vari", e), WikiIndex.Card("Lore", listOf(WikiIndex.Entry("L", "L")), true)))
+        assertTrue(WikiIndex.merge(listOf(WikiIndex.Card("Community", listOf(WikiIndex.Entry("Community", "Editing Guidelines"))))).isEmpty())
         assertEquals(listOf("Items", "Lore"), l.map { it.title }); assertEquals(3, l[0].entries.size)
     }
 }

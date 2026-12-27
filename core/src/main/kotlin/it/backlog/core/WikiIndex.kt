@@ -247,6 +247,7 @@ object WikiIndex {
 
     /** Unisce le schede uguali e toglie quelle che ripetono voci già presenti. */
     fun merge(cards: List<Card>): List<Card> {
+        val cards = cards.filter { c -> !SERVICE.matches(c.title) && c.single?.let { !it.category && SERVICE.matches(it.target) } != true }
         val out = LinkedHashMap<String, Card>()
         for (c in cards) {
             val k = fold(c.title); val old = out[k]

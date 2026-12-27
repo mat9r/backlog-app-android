@@ -61,6 +61,15 @@ class NomiBreviTest {
         assertTrue(w.isThis("The Witcher 3 locations")); assertTrue(!w.isThis("The Witcher 2 locations"))
     }
     @Test fun sigleDiAltriGiochi() {
+        val fft = GameIdentity(listOf("Final Fantasy Tactics"), "Final Fantasy Wiki", "https://finalfantasy.fandom.com/api.php")
+        assertTrue(!fft.isThis("Bosses in Final Fantasy Tactics Advance")); assertTrue(fft.isThis("Armor in Final Fantasy Tactics"))
+        assertTrue(!GameIdentity(listOf("Metroid Prime Remastered"), "Metroid Wiki").isThis("Locations in Metroid Prime Hunters"))
+        assertTrue(GameIdentity(listOf("The Legend of Zelda: Majora's Mask 3D"), "Zelda Wiki").isThis("Bosses in Majora's Mask 3D"))
+        assertTrue(!GameIdentity(listOf("The Outer Worlds 2"), "The Outer Worlds Wiki").isThis("The Outer Worlds 2-Handed melee weapons"))
+        assertTrue(!mayBeSameGame("Pokémon Super Mystery Dungeon", "Pokemon Mystery Dungeon DX"))
+        assertTrue(mayBeSameGame("Pokémon Mystery Dungeon: Rescue Team DX", "Pokemon Mystery Dungeon DX"))
+        assertTrue("assassinscreed" in WikiFinder.slugs("Assassin's Creed Odyssey")); assertTrue("ratchetandclank" in WikiFinder.slugs("Ratchet & Clank: Rift Apart"))
+        assertTrue(MediaWiki.isServicePage("Map:Test1")); assertTrue(MediaWiki.isServicePage("Map:Nine Sols test map")); assertTrue(!MediaWiki.isServicePage("Map:Hope County"))
         val ow = GameIdentity(listOf("The Outer Worlds 2"), "The Outer Worlds Wiki", "https://theouterworlds.fandom.com/api.php")
         assertTrue(!ow.isThis("2-Handed melee weapons (The Outer Worlds)")); assertTrue(ow.isThis("Locations (The Outer Worlds 2)"))
         assertTrue(!GameIdentity(listOf("Digimon Story: Time Stranger"), "DigimonWiki", "https://digimon.fandom.com/api.php").isThis("Characters in Digimon World DS"))

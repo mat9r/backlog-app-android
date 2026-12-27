@@ -46,14 +46,25 @@ fun sameNumbers(a: String, b: String): Boolean {
     return nums(a) == nums(b)
 }
 
+private fun titleWords(s: String): Set<String> = arabic(baseTitle(s))
+    .replace(Regex("\\b(the|of|a|il|la|lo|di|de|and|e)\\b"), " ").split(" ").filter { it.isNotBlank() }.toSet()
+
+/** [name] contiene tutte le parole di [query]: "Rescue Team DX" per "Mystery Dungeon DX", non "Super Mystery Dungeon". */
+fun coversTitle(name: String, query: String): Boolean = titleWords(name).containsAll(titleWords(query))
+
+/** Possono essere lo stesso gioco? Se ognuno dei due ha una parola che all'altro manca, devono essere quasi uguali. */
+fun mayBeSameGame(name: String, query: String): Boolean {
+    val s = titleSimilarity(name, query)
+    return s >= 0.8 || s >= 0.6 && (coversTitle(name, query) || coversTitle(query, name))
+}
+
 /**
  * Quanto si somigliano due titoli di giochi (0..1): parole in comune sul totale, con i numeri che devono coincidere
  * ("Hades" e "Hades II" non sono lo stesso gioco) e senza contare l'ordine delle parole ("Pokémon Leggende Z-A" =
  * "Leggende Pokémon: Z-A").
  */
 fun titleSimilarity(a: String, b: String): Double {
-    fun toks(s: String) = arabic(baseTitle(s))
-        .replace(Regex("\\b(the|of|a|il|la|lo|di|de|and|e)\\b"), " ").split(" ").filter { it.isNotBlank() }.toSet()
+    val toks = ::titleWords
     val ta = toks(a); val tb = toks(b)
     if (ta.isEmpty() || tb.isEmpty()) return 0.0
     val numA = ta.filter { it.all(Char::isDigit) }.toSet(); val numB = tb.filter { it.all(Char::isDigit) }.toSet()

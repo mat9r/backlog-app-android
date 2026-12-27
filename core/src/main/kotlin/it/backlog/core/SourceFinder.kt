@@ -67,7 +67,7 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
         val series = titles.flatMap { WebWikis.seriesWikis(it) }.distinct().parallel(6, 12) { MediaWiki.discover(net, it)?.api }.filterNotNull()
         val trusted = (fromWd + series).toSet()
         fun checkAll(l: List<String>) = l.distinct().parallel(6) { api ->
-            try { check(api, titles, api in trusted, if (links != null && api == links.fandomApi) links.fandomTitle else null) }
+            try { check(api, titles, api in trusted, listOfNotNull(links?.fandomTitle.takeIf { api == links?.fandomApi }, links?.wikipediaEn?.substringBefore(" ("))) }
             catch (e: NetError) { if (e.code == 429 || e.code >= 500 || e.code == 0 && api in trusted) busy = true; null }
         }.filterNotNull()
         // prima le fonti sicure e i due indirizzi più probabili; altri tentativi solo se non basta. Ogni richiesta in meno
@@ -94,7 +94,7 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
     }
 
     /** Controlla una wiki: null se non risponde, è vuota, è un'altra (reindirizzata) o non parla del gioco. */
-    fun check(api: String, titles: List<String>, trusted: Boolean = false, knownPage: String? = null): Checked? {
+    fun check(api: String, titles: List<String>, trusted: Boolean = false, knownPages: List<String> = emptyList()): Checked? {
         // su una wiki generica ("Video Game Databank") una pagina sul gioco non basta a farne una guida
         if (GameLinks.isGeneric(api)) return no(api, "generica")
         val s = wiki(api).site()
@@ -109,11 +109,12 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
         val own = isOwn(s.name, titles) || titles.any { baseTitle(it).replace(" ", "") == label } || runCatching { onlyGame(w, s.name, titles) }.getOrDefault(false)
         val articles = w.articleCount()
         if (articles < 15) return no(api, "$articles articoli")
-        val page = w.gamePage(titles + listOfNotNull(knownPage))
+        val page = w.gamePage((titles + knownPages).distinct())
             // la wiki della serie può parlare di un seguito senza una pagina con il suo titolo esatto
             ?: titles.takeIf { l -> !own && isOwn(s.name, l.mapNotNull(GameIdentity::seriesName)) }?.firstNotNullOfOrNull { t -> runCatching { w.pageNaming(t) }.getOrNull() }
-        // un nome uguale non basta se la wiki è minuscola e non ha nemmeno la pagina del gioco
-        if (page == null && (!own || articles < 100)) return no(api, "${s.name}: nessuna pagina del gioco")
+        // un nome uguale non basta se la wiki è minuscola e non ha nemmeno la pagina del gioco; un indirizzo uguale mai
+        // ("judgment.fandom.com" è di "Judgment: Apocalypse Survival Simulation")
+        if (page == null && (!isOwn(s.name, titles) || articles < 100)) return no(api, "${s.name}: nessuna pagina del gioco")
         // la grandezza conta fino a un certo punto: un'enciclopedia enorme non è una guida migliore
         val size = (Math.log10(minOf(articles, 500) + 1.0) * 14 + Math.log10(articles + 1.0) * 2).toInt()
         val score = (if (own) 30 else 0) + 25 + (GameIdentity(titles, s.name, api2).overlap() * 40).toInt() + size +

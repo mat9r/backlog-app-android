@@ -9,7 +9,9 @@ object WikiFinder {
     data class Found(val api: String, val name: String, val host: String)
 
     /** Nomi brevi probabili della wiki: "Hollow Knight: Silksong" -> silksong, hollowknightsilksong, hollowknight… */
-    fun slugs(title: String): List<String> {
+    fun slugs(rawTitle: String): List<String> {
+        // come negli indirizzi: "Assassin's Creed" -> assassinscreed, "Ratchet & Clank" -> ratchetandclank
+        val title = rawTitle.replace("'", "").replace("’", "").replace("&", " and ")
         val full = baseTitle(title)
         val head = baseTitle(title.split(Regex("[:–—]| - "))[0])
         val tail = title.split(Regex("[:–—]| - "), limit = 2).getOrNull(1)?.let { baseTitle(it) }.orEmpty()
@@ -17,7 +19,7 @@ object WikiFinder {
         val out = LinkedHashSet<String>()
         // anche le prime parole del titolo: "Elden Ring Nightreign" -> eldenring, "Mario Kart World" -> mariokart
         val words = noThe.split(" ").filter { it.isNotBlank() }
-        val prefixes = listOfNotNull(words.take(2).joinToString(" ").takeIf { words.size > 2 }, words.firstOrNull()?.takeIf { it.length >= 5 && words.size > 1 })
+        val prefixes = listOfNotNull(words.take(3).joinToString(" ").takeIf { words.size > 3 && words[1] == "and" }, words.take(2).joinToString(" ").takeIf { words.size > 2 && words[1] != "and" }, words.firstOrNull()?.takeIf { it.length >= 5 && words.size > 1 })
         // senza il numero della serie: "Devil May Cry 5" -> devilmaycry, "Ys VIII" -> ys
         val noNum = head.removePrefix("the legend of ").removePrefix("the ").replace(Regex(" (\\d+|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi)( .*)?$"), "")
         for (b in listOf(full, noNum, noThe, head, head.removePrefix("the legend of ").removePrefix("the "), tail) + prefixes) {

@@ -23,6 +23,8 @@ class GameLinks(private val net: Net) {
         val labelEn: String? = null,
         /** tutte le wiki Fandom del gioco indicate da Wikidata, la più adatta per prima */
         val fandomApis: List<String> = emptyList(),
+        /** serie di cui fa parte (Wikidata) */
+        val series: String? = null,
     )
 
     /** Interroga Wikidata; se dice "troppe richieste" non si aspetta: i codici dei giochi arrivano anche da Wikipedia. */
@@ -34,6 +36,13 @@ class GameLinks(private val net: Net) {
         val o = JSON.parseToJsonElement(net.getOrCache("https://www.wikidata.org/wiki/Special:EntityData/$id.json", MediaWiki.HEADERS)) as JsonObject
         (o["entities"] as? JsonObject)?.values?.firstOrNull() as? JsonObject
     }.getOrNull()
+
+    /** Se il gioco non ha una wiki sua su Wikidata, vale quella della serie ("Rise of the Tomb Raider" -> "Tomb Raider"). */
+    private fun withSeries(l: Links): Links {
+        if (l.series == null || l.fandomApis.any { !isGeneric(it) }) return l
+        val e = entity(l.series) ?: return l
+        return l.copy(fandomApis = l.fandomApis + rankWikis(claimStrings(e, "P4073"), l.labelEn ?: l.label).filter { '.' !in it && '/' !in it }.take(2).map { MediaWiki.fandom(it) })
+    }
 
     /** Cerca il gioco su Wikidata: prima con il codice Steam (sicuro), poi per titolo (anche in inglese). */
     fun find(g: Game, extraTitles: List<String> = emptyList()): Links? {
@@ -73,7 +82,7 @@ class GameLinks(private val net: Net) {
             // Wikidata limita le richieste: si leggono le schede dagli indirizzi con cache
             JsonObject(mapOf("entities" to JsonObject(ids.take(6).parallel(3) { id -> entity(id)?.let { id to it } }.filterNotNull().toMap())))
         }
-        return pick(g, ents, ids, extraTitles)
+        return pick(g, ents, ids, extraTitles)?.let(::withSeries)
     }
 
     companion object {
@@ -129,9 +138,10 @@ class GameLinks(private val net: Net) {
                 // titolo con sottotitolo diverso o edizione: tutte le parole del nome sono nel titolo
                 // titolo scritto in modo diverso (ordine delle parole, sottotitolo, edizione): basta che si somiglino molto
                 val all = listOf(g.titolo) + extraTitles
-                val close = !exact && names(e).any { n -> all.any { t -> titleSimilarity(n, t) >= 0.6 } }
+                val close = !exact && names(e).any { n -> all.any { t -> mayBeSameGame(n, t) } }
+                val covers = close && names(e).any { n -> all.any { t -> coversTitle(n, t) && mayBeSameGame(n, t) } }
                 val fandom = claimStrings(e, "P4073").isNotEmpty()
-                C(id, e, (if (steam) 100 else 0) + (if (exact) 50 else if (close) 30 else 0) + (if ("Q7889" in types) 10 else 0) + (if (fandom) 5 else 0) - i)
+                C(id, e, (if (steam) 100 else 0) + (if (exact) 50 else if (covers) 38 else if (close) 30 else 0) + (if ("Q7889" in types) 10 else 0) + (if (fandom) 5 else 0) - i)
             }
             // un solo candidato con un nome diverso non basta: sarebbe un altro gioco
             val best = cands.filter { it.score >= 25 }.maxByOrNull { it.score } ?: return null
@@ -154,6 +164,7 @@ class GameLinks(private val net: Net) {
                 officialSite = claimStrings(e, "P856").firstOrNull(),
                 labelEn = enName,
                 fandomApis = wikis.map { MediaWiki.fandom(it) },
+                series = claimStrings(e, "P179").firstOrNull(),
             )
         }
     }
@@ -185,7 +196,7 @@ object Wikipedia {
             if (!isGame || desc.contains("series") || desc.contains("serie") || desc.contains("film") || desc.contains("character") || desc.contains("personaggio")) return@mapNotNull null
             val sc = titleSimilarity(t.substringBefore(" ("), title)
             if (sc < 0.5) null else Hit(t, qid, sc)
-        }.sortedByDescending { it.score }
+        }.sortedByDescending { it.score + if (coversTitle(it.title.substringBefore(" ("), title)) 0.3 else 0.0 }
     }
 
     fun search(net: Net, lang: String, title: String): String? = searchGames(net, lang, title).firstOrNull()?.title

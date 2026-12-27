@@ -371,7 +371,7 @@ class MediaWiki(private val net: Net, val api: String) {
     companion object {
         val HEADERS = mapOf("Api-User-Agent" to WIKI_UA, "User-Agent" to WIKI_UA)
 
-        fun isServicePage(t: String) = Regex("(?i)mixin|(^|:)(my|test|meu|new|example) ?(map|mapa)$|/doc$|legend|template|sandbox|/test|(^|[:/])fragments?/|preset|/include").containsMatchIn(t)
+        fun isServicePage(t: String) = Regex("(?i)mixin|(^|:)(my|test|meu|new|example) ?(map|mapa)$|\\btest map$|(^|:)test ?\\d+$|/doc$|legend|template|sandbox|/test|(^|[:/])fragments?/|preset|/include").containsMatchIn(t)
 
         fun parseImages(o: JsonObject): List<WikiImage> {
             val pages = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }

@@ -45,7 +45,13 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
         val good = acr.filter { GuideTopics.acronymMatches(it, full) }
         if (good.isNotEmpty()) return About.THIS to 20 + good.maxOf { it.length }
         // gli anni tra parentesi ("Resident Evil 4 (2005)") non sono numeri della serie
-        val cat = tokens(name.replace(Regex("\\((19|20)\\d\\d[^)]*\\)"), " "))
+        // e nemmeno "2-Handed weapons"
+        val cat = tokens(name.replace(Regex("\\((19|20)\\d\\d[^)]*\\)"), " ").replace(Regex("\\b\\d+-(?=[A-Za-z]{3})"), " "))
+        // "Bosses in Final Fantasy Tactics Advance": contiene il titolo ma con una parola in più, è un altro gioco
+        Regex("(?i)^.+ in (.+)$").find(name)?.groupValues?.get(1)?.takeIf { '(' !in it }?.let { tokens(it) }?.let { q ->
+            val extra = q.filter { w -> w.length >= 4 && !isNum(w) && w !in GENERIC && parsed.none { w in it.all } }
+            if (extra.isNotEmpty() && parsed.any { t -> t.all.any { !isNum(it) && it in q } }) return About.OTHER to 0
+        }
         // "2-Handed weapons (The Outer Worlds)": tra parentesi c'è il primo capitolo, quel 2 non è del titolo
         Regex("\\(([^)]*)\\)").findAll(name).map { tokens(it.groupValues[1]) }.lastOrNull { it.isNotEmpty() }?.let { q ->
             val named = parsed.filter { t -> t.dist.isNotEmpty() && t.dist.all { it in q } || t.all.any { !isNum(it) && it in q } }
@@ -83,6 +89,7 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
         private val STOP = setOf("the", "of", "a", "and", "in", "to", "il", "la", "lo", "di", "del", "della", "e", "edition", "deluxe", "definitive", "complete", "remastered", "remaster", "remake", "hd", "game", "video", "nintendo", "switch")
         private val ROMAN = Regex("(?i)(ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|xiii|xiv|xv|xvi)")
         private val ROMANS = listOf("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi")
+        private val GENERIC = setOf("expansion", "series", "mode", "version", "images", "world", "story", "original")
         private val QUALIFIER = Regex("\\(.+\\)|(?i) (in|from) ")
         private fun isNum(s: String) = s.all(Char::isDigit)
 

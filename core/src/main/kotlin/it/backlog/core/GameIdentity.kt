@@ -12,6 +12,8 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
 
     private class Title(val all: Set<String>, val nums: Set<String>, val dist: Set<String>, val subs: List<Set<String>>)
 
+    /** I titoli veri, senza abbreviazioni: "MH3" somiglia a "MHS 3" ma non è "Monster Hunter Stories 3". */
+    private val full = titles.filter { it.isNotBlank() }
     val titles = titles.filter { it.isNotBlank() }.let { l -> (l + l.flatMap(::shortForms)).distinct() }
     private val parsed = this.titles.map { t ->
         val all = tokens(t)
@@ -40,7 +42,7 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
     /** Di chi parla questo nome, e con quanta precisione (più alto = più preciso). */
     fun about(name: String): Pair<About, Int> {
         val acr = name.split(Regex("[\\s()]+")).filter { GuideTopics.looksAcronym(it) && !ROMAN.matches(it) }
-        val good = acr.filter { GuideTopics.acronymMatches(it, titles) }
+        val good = acr.filter { GuideTopics.acronymMatches(it, full) }
         if (good.isNotEmpty()) return About.THIS to 20 + good.maxOf { it.length }
         // gli anni tra parentesi ("Resident Evil 4 (2005)") non sono numeri della serie
         val cat = tokens(name.replace(Regex("\\((19|20)\\d\\d[^)]*\\)"), " "))
@@ -90,6 +92,12 @@ class GameIdentity(titles: List<String>, siteName: String = "", api: String = ""
             val main = ws.dropLast(1).filter { fold(it) !in STOP }
             val acr = if (main.size >= 3) main.joinToString("") { it.take(1).uppercase() } + " " + num else null
             return listOfNotNull(head.takeIf { it != title.trim() }, acr)
+        }
+        /** Sigla tutta attaccata: "Baldur's Gate 3" -> "BG3". */
+        fun compact(title: String): String? {
+            val ws = title.split(Regex("[:–—]| - "))[0].trim().split(" ").filter { it.isNotBlank() }
+            val n = ws.lastOrNull()?.takeIf { ws.size >= 3 }?.let { w -> if (w.all(Char::isDigit)) w else ROMANS.indexOf(w.lowercase()).takeIf { it >= 2 }?.toString() } ?: return null
+            return ws.dropLast(1).filter { fold(it) !in STOP }.takeIf { it.size >= 2 }?.joinToString("") { it.take(1).uppercase() }?.plus(n)
         }
         fun tokens(s: String): Set<String> = baseTitle(s.replace("(", " ").replace(")", " ").replace("'", "").replace("’", "")).split(" ")
             .filter { it.isNotEmpty() && it !in STOP }.map { w -> ROMANS.indexOf(w).takeIf { it >= 2 }?.toString() ?: w }.toSet()

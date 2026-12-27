@@ -60,6 +60,13 @@ class NomiBreviTest {
         val w = GameIdentity(listOf("The Witcher 3: Wild Hunt"), "Witcher Wiki", "https://witcher.fandom.com/api.php")
         assertTrue(w.isThis("The Witcher 3 locations")); assertTrue(!w.isThis("The Witcher 2 locations"))
     }
+    @Test fun sigleDiAltriGiochi() {
+        val m = GameIdentity(listOf("Monster Hunter Stories 3: Twisted Reflection"), "Monster Hunter Wiki", "https://monsterhunter.fandom.com/api.php")
+        assertTrue(m.isThis("MHST3 Weapons")); assertTrue(!m.isThis("MH3 Armor")); assertTrue(!m.isThis("MHS2 Armor"))
+        val b = GameIdentity(listOf("Baldur's Gate 3"), "Baldur's Gate Wiki", "https://baldursgate.fandom.com/api.php")
+        assertTrue(b.isThis("Items (BG3)")); assertTrue(!b.isThis("Items (BG2)"))
+        assertEquals("BG3", GameIdentity.compact("Baldur's Gate III")); assertEquals(null, GameIdentity.compact("Elden Ring"))
+    }
     @Test fun altriGiochiSullaStessaWiki() {
         val c = OtherGames.candidates(listOf("ELDEN RING NIGHTREIGN Limveld", "Elden Ring bosses", "Elden Ring (Game Ver. 1.00)", "Lands Between"), listOf("Elden Ring"))
         assertEquals(setOf("elden ring nightreign", "elden ring nightreign limveld"), c.keys)

@@ -106,7 +106,7 @@ object GuideTopics {
     fun acronymMatches(acr: String, titles: List<String>): Boolean {
         val a = acr.lowercase()
         fun words(t: String) = baseTitle(t).replace(Regex("\\bii\\b"), "2").replace(Regex("\\biii\\b"), "3").split(" ").filter { it.isNotBlank() }
-        val skippable = setOf("the", "of", "a", "and", "de", "di")
+        val skippable = setOf("s", "the", "of", "a", "and", "de", "di")
         fun rec(i: Int, ws: List<String>, j: Int): Boolean {
             if (i == a.length) return j == ws.size || ws.drop(j).all { it in skippable }
             if (j >= ws.size) return false
@@ -190,9 +190,11 @@ object GuideTopics {
     fun guesses(id: GameIdentity, gamePage: String?): List<String> {
         val names = (id.titles.flatMap(GameIdentity::shortForms) + id.shortNames() + listOfNotNull(gamePage?.replace(Regex("\\s*\\(.*?\\)"), "")) + id.titles.take(1)).distinct().take(5)
         val out = LinkedHashSet<String>(id.titles + names)
+        val short = id.titles.mapNotNull(GameIdentity::compact).distinct().take(2)
         for (t in TOPICS) for (w in t.words.take(2).filter { it[0] in 'a'..'z' }) {
             val up = w.replaceFirstChar { it.uppercase() }
             out += up
+            for (c in short) { out += "$up ($c)"; out += "$c $up" }
             for (n in names) { out += "$up in $n"; out += "$n $w"; out += "$n $up"; out += "$up ($n)"; out += "$n: $up" }
         }
         return out.toList()

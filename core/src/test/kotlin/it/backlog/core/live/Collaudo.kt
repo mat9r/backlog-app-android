@@ -35,7 +35,7 @@ class Collaudo {
         // GIOCHI="A|B" prova solo quelli (per ricontrollare in fretta una correzione)
         val games = (System.getenv("GIOCHI")?.takeIf { it.isNotBlank() }?.split("|") ?: javaClass.getResource("/giochi.txt")!!.readText().lines()).map { it.trim() }.filter { it.isNotEmpty() }
             .filterIndexed { i, _ -> i % shards == shard }
-        val ex = Executors.newFixedThreadPool(2)
+        val ex = Executors.newFixedThreadPool(1)
         val res = games.map { t -> ex.submit(Callable { runCatching { report(net, t) }.getOrElse { "## $t\n!! ERRORE $it" } }) }.map { it.get() }
         ex.shutdown()
         val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! QUASI", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! ERRORE", "!! RETE")
@@ -78,9 +78,7 @@ class Collaudo {
                 val r = runCatching { get(wk.api).map(i.title) }
                 val m = r.getOrNull() ?: run { appendLine("!! MAPPA ${i.title}: ${r.exceptionOrNull()?.message}"); null } ?: continue
                 val v = if (m.backgrounds.size > 1) m.withBackground(0, m.markers) else m
-                val out = v.markers.size - v.shown.size
-                val edge = v.shown.count { k -> v.fx(k) < 0.004 || v.fx(k) > 0.996 || v.fy(k) < 0.004 || v.fy(k) > 0.996 }
-                if (v.markers.isNotEmpty() && (out * 5 > v.markers.size || edge * 5 > v.markers.size)) appendLine("!! MAPPA fuori posto ${i.title} tot=${v.markers.size} fuori=$out bordo=$edge")
+                if (v.misplaced) appendLine("!! MAPPA fuori posto ${i.title} tot=${v.markers.size}")
             }
         }
         appendLine("  tempi: fonti ${t1 - t0} temi ${t2 - t1} mappe ${System.currentTimeMillis() - t2}")

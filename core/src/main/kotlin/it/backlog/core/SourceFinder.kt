@@ -48,7 +48,7 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
         val wikis = wikis(titles, links, extraApis)
         // se una wiki non ha risposto e non se ne è trovata nessuna, la ricerca non vale come definitiva
         // e nemmeno se Wikidata e Wikipedia hanno rifiutato tutto: le wiki trovate si usano, ma la prossima volta si riprova
-        val reached = !(wikis.isEmpty() && busy) && (linksR.isSuccess || it0 != null || en0 != null)
+        val reached = !(busy && wikis.none { it.own || it.specific > 0 }) && (linksR.isSuccess || it0 != null || en0 != null)
         return Sources(links, titles, it0, en0, wikis, reached)
     }
 
@@ -61,11 +61,16 @@ class SourceFinder(private val net: Net, private val wiki: (String) -> MediaWiki
             try { check(api, titles, api in trusted, if (links != null && api == links.fandomApi) links.fandomTitle else null) }
             catch (e: NetError) { if (e.code == 429 || e.code >= 500 || e.code == 0 && api in trusted) busy = true; null }
         }.filterNotNull()
-        // prima le fonti sicure e gli indirizzi più probabili; gli altri tentativi solo se non basta
+        // prima le fonti sicure e i due indirizzi più probabili; altri tentativi solo se non basta. Ogni richiesta in meno
+        // conta: Fandom blocca per un po' chi ne fa troppe.
         val guesses = titles.flatMap { WikiFinder.candidates(it) }.distinct()
-        val first = (extraApis + fromWd + series + guesses.take(6)).distinct()
-        var ok = checkAll(first)
-        if (ok.none { it.own && it.articles >= 100 || it.score >= 100 }) ok = ok + checkAll((guesses - first.toSet()).take(22))
+        fun enough(l: List<Checked>) = l.any { it.own && it.articles >= 100 || it.score >= 100 }
+        val asked = LinkedHashSet<String>()
+        var ok = emptyList<Checked>()
+        for (step in listOf(extraApis + fromWd + series + guesses.take(2), guesses.take(8), guesses.take(28))) {
+            ok = ok + checkAll(step.filter { asked.add(it) })
+            if (enough(ok) || busy) break
+        }
         ok = ok.sortedByDescending { it.score }.distinctBy { it.api }.distinctBy { it.name + it.articles }
         // tra le migliori decide il contenuto: vince la wiki con più argomenti proprio di questo gioco
         val top = ok.take(3).parallel(3) { c ->

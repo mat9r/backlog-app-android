@@ -14,14 +14,17 @@ class OtherGames internal constructor(private val names: Set<String>) {
         internal fun candidates(names: List<String>, titles: List<String>): Map<String, String> {
             val out = LinkedHashMap<String, String>()   // forma semplificata -> come è scritto
             val ts = titles.map { fold(it) }.filter { it.isNotEmpty() }.distinct()
+            val whole = names.map { fold(it) }.toSet()
             for (n in names) {
                 if ('(' in n) continue
                 val words = n.trim().split(Regex("\\s+"))
                 for (t in ts) {
                     val start = (1..words.size).firstOrNull { fold(words.take(it).joinToString(" ")) == t } ?: continue
                     for (k in 1..3) {
-                        if (start + k > words.size || fold(words[start + k - 1]) in COMMON) break
+                        if (start + k > words.size) break
                         val w = words.take(start + k).joinToString(" ")
+                        // "Elden Ring bosses" no; "Minecraft Dungeons" sì, perché altri nomi ("Minecraft Dungeons II quests") lo allungano ancora
+                        if (fold(words[start + k - 1]) in COMMON && whole.none { it.startsWith(fold(w) + " ") }) break
                         // un titolo che il gioco ha già non è un altro gioco
                         if (fold(w).isNotEmpty() && ts.none { it.startsWith(fold(w)) }) out.putIfAbsent(fold(w), w)
                     }

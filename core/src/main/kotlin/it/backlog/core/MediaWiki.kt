@@ -467,6 +467,13 @@ data class InteractiveMap(
     /** Segnaposti dello sfondo attuale e dentro l'immagine. */
     val shown: List<Marker> get() = markers.filter { inside(it) }
 
+    /** Troppi segnaposti fuori dall'immagine o schiacciati sul bordo: le coordinate non valgono per questa immagine. */
+    val misplaced: Boolean get() {
+        if (markers.isEmpty()) return false
+        val edge = markers.count { m -> !inside(m) || fx(m) < 0.004 || fx(m) > 0.996 || fy(m) < 0.004 || fy(m) > 0.996 }
+        return edge * 5 > markers.size
+    }
+
     /** La stessa mappa con un altro sfondo: cambiano immagine, riquadro e segnaposti legati a quello sfondo. */
     fun withBackground(i: Int, all: List<Marker>): InteractiveMap {
         val bg = backgrounds.getOrNull(i) ?: return this

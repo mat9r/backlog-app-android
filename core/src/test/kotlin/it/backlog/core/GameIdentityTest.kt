@@ -63,6 +63,7 @@ class NomiBreviTest {
     @Test fun altriGiochiSullaStessaWiki() {
         val c = OtherGames.candidates(listOf("ELDEN RING NIGHTREIGN Limveld", "Elden Ring bosses", "Elden Ring (Game Ver. 1.00)", "Lands Between"), listOf("Elden Ring"))
         assertEquals(setOf("elden ring nightreign", "elden ring nightreign limveld"), c.keys)
+        assertTrue("minecraft dungeons" in OtherGames.candidates(listOf("Minecraft Dungeons", "Minecraft Dungeons II quests"), listOf("Minecraft")).keys)
         val o = OtherGames(setOf("elden ring nightreign"))
         assertTrue(o.owns("ELDEN RING NIGHTREIGN Sites of Grace")); assertTrue(!o.owns("Elden Ring bosses"))
     }

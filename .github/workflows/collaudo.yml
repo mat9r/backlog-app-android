@@ -1,10 +1,15 @@
 name: Collaudo guide
 
 # Prova la ricerca delle guide sulle wiki vere, per un lungo elenco di giochi. Non pubblica nessuna versione dell'app.
+# Si avvia a mano: un giro completo sono migliaia di richieste, e Fandom blocca chi ne fa troppe di fila.
 on:
   push:
-    branches: [collaudo]
+    branches: [collaudo-avvia]
   workflow_dispatch:
+    inputs:
+      giochi:
+        description: "Solo questi giochi, separati da | (vuoto = tutti)"
+        default: ""
 
 permissions:
   contents: read
@@ -19,6 +24,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         parte: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
@@ -33,6 +39,7 @@ jobs:
           COLLAUDO: "1"
           PARTE: ${{ matrix.parte }}
           PARTI: "12"
+          GIOCHI: ${{ inputs.giochi }}
         run: ./gradlew :core:test --tests "*Collaudo*" --no-daemon -q
       - name: Rapporto
         if: always()

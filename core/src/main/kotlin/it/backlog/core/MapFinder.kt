@@ -25,6 +25,8 @@ object MapFinder {
         }.filterNotNull().filter { (_, m) -> m.markers.size >= 2 && m.imageName.isNotEmpty() }
         val urls = runCatching { w.fileUrls(parsed.filter { it.second.imageUrl.isEmpty() }.map { it.second.imageName }.distinct(), 2560) }.getOrDefault(emptyMap())
         val usable = parsed.filter { (_, m) -> m.imageUrl.isNotEmpty() || m.imageName in urls }
+            // meglio nessuna mappa che una con i segnaposti nel posto sbagliato
+            .filter { (_, m) -> !(if (m.backgrounds.size > 1) m.withBackground(0, m.markers) else m).misplaced }
         val unsure = usable.filter { verdict[it.first] != GameIdentity.About.THIS }
         val asked = unsure.associate { (t, m) -> t to samples(t, m) }
         val cats = if (asked.isEmpty()) emptyMap() else runCatching { w.categoriesOf(asked.values.flatten()) }.getOrDefault(emptyMap())

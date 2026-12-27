@@ -343,7 +343,7 @@ class MediaWiki(private val net: Net, val api: String) {
     }
 
     companion object {
-        val HEADERS = mapOf("Api-User-Agent" to "IlMioBacklog/0.1 (app Android)")
+        val HEADERS = mapOf("Api-User-Agent" to WIKI_UA, "User-Agent" to WIKI_UA)
 
         fun isServicePage(t: String) = Regex("(?i)mixin|(^|:)(my|test|meu|new) ?(map|mapa)$|/doc$|legend|template|sandbox|/test|(^|[:/])fragments?/|preset|/include").containsMatchIn(t)
 

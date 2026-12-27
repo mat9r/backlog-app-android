@@ -56,10 +56,10 @@ class Net(val client: OkHttpClient = defaultClient()) {
     } catch (e: IOException) { null }
 
     /** Come [getOrCache], ma se il sito dice "troppe richieste" rinuncia subito: per quando c'è un'altra strada. */
-    fun getQuick(url: String, headers: Map<String, String> = emptyMap()): String {
+    fun getQuick(url: String, headers: Map<String, String> = emptyMap(), retries: Int = 0): String {
         val rb = Request.Builder().url(url).header("User-Agent", BROWSER_UA)
         headers.forEach { (k, v) -> rb.header(k, v) }
-        return exec(rb.build(), retries = 0)
+        return exec(rb.build(), retries)
     }
 
     private fun exec(req: Request, retries: Int = 3): String {

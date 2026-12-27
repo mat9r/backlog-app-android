@@ -53,20 +53,27 @@ class GameLinks(private val net: Net) {
                 (o["search"] as? JsonArray).orEmpty().forEach { (it as? JsonObject)?.get("id").s().takeIf { x -> x.isNotEmpty() }?.let(ids::add) }
             } catch (e: Exception) { lastError = e }
         }
+        // se Wikidata lo riconosce già, basta così: meno richieste, risposta più rapida
+        if (ids.isNotEmpty()) match(g, ids.toList(), extraTitles)?.let { return it }
+        val before = ids.size
         // Wikipedia trova anche titoli scritti in modo diverso, e ogni voce porta il codice Wikidata del gioco
         for (t in titles.take(2)) for (lang in listOf("en", "it")) {
             if (ids.size >= 10) break
             try { Wikipedia.searchGames(net, lang, t).take(3).mapNotNull { it.qid }.forEach { ids += it } } catch (e: Exception) { lastError = lastError ?: e }
         }
         if (ids.isEmpty()) { lastError?.let { throw it }; return null }
+        return if (ids.size > before) match(g, ids.toList(), extraTitles) else null
+    }
+
+    private fun match(g: Game, ids: List<String>, extraTitles: List<String>): Links? {
         // "mul" = nomi uguali in tutte le lingue (es. "Elden Ring"): senza, molti giochi non si riconoscono
         val ents: JsonObject = runCatching {
             wd("action=wbgetentities&ids=${ids.take(12).joinToString("|")}&props=claims|sitelinks|labels|aliases&languages=mul|en|it")
         }.getOrElse {
-            // Wikidata limita le richieste: si leggono le prime schede dagli indirizzi con cache
+            // Wikidata limita le richieste: si leggono le schede dagli indirizzi con cache
             JsonObject(mapOf("entities" to JsonObject(ids.take(6).parallel(3) { id -> entity(id)?.let { id to it } }.filterNotNull().toMap())))
         }
-        return pick(g, ents, ids.toList(), extraTitles)
+        return pick(g, ents, ids, extraTitles)
     }
 
     companion object {
@@ -165,7 +172,7 @@ object Wikipedia {
         val extra = if (lang == "it") "videogioco" else "video game"
         val url = "https://$lang.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&generator=search&gsrlimit=8" +
             "&prop=pageprops|description&ppprop=wikibase_item&gsrsearch=" + NintendoEu.enc("$title $extra")
-        val o = JSON.parseToJsonElement(net.getOrCache(url, MediaWiki.HEADERS)) as JsonObject
+        val o = JSON.parseToJsonElement(net.getQuick(url, MediaWiki.HEADERS, 1)) as JsonObject
         val pages = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         return pages.sortedBy { (it["index"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 99 }.mapNotNull { p ->
             val t = (p["title"] as? JsonPrimitive)?.content ?: return@mapNotNull null
@@ -183,7 +190,7 @@ object Wikipedia {
     /** La voce a cui Wikipedia stessa rimanda per questo titolo esatto, se parla di un videogioco. */
     fun redirect(net: Net, lang: String, titles: List<String>): String? = titles.take(3).firstNotNullOfOrNull { t ->
         runCatching {
-            val o = JSON.parseToJsonElement(net.getOrCache("https://$lang.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&redirects=1&prop=description|pageprops&titles=${NintendoEu.enc(t)}", MediaWiki.HEADERS)) as JsonObject
+            val o = JSON.parseToJsonElement(net.getQuick("https://$lang.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&redirects=1&prop=description|pageprops&titles=${NintendoEu.enc(t)}", MediaWiki.HEADERS, 1)) as JsonObject
             val p = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray)?.firstOrNull() as? JsonObject ?: return@runCatching null
             if (p.containsKey("missing") || (p["pageprops"] as? JsonObject)?.containsKey("disambiguation") == true) return@runCatching null
             val d = fold((p["description"] as? JsonPrimitive)?.content)

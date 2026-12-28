@@ -16,6 +16,4 @@ jobs:
           grep "^e: " log.txt || true
           for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A14 "<failure" $f | cut -c1-250; grep "^\(fonti\|mappe\|copia\|gioco\|[0-4] \)\|<system-out>" $f | cut -c1-600; done || true
           echo FINE-ESITO
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: schermate, path: app/build/schermate, retention-days: 1 }
+      - run: for f in app/build/schermate/*.png; do echo "IMG $(basename $f)"; base64 -w 6000 $f; done; echo FINEIMG

@@ -121,6 +121,12 @@ class Collaudo {
         val ms = runCatching { MapSites.find(net, s.titles) }.getOrElse { appendLine("!! ERRORE siti: $it"); emptyList() }
         appendLine("  rete siti: ${synchronized(mapNet) { mapNet.toList().also { mapNet.clear() } }}")
         appendLine("  siti di mappe: ${ms.filter { it.link != null }.map { it.site + "=" + it.link!!.url.removePrefix("https://") }} | non rispondono ${ms.filter { it.status == MapSites.UNREACHABLE }.map { it.site }} | ms ${System.currentTimeMillis() - tm}")
+        // chi rifiuta la prima richiesta risponde alla seconda?
+        if (ms.any { it.status == MapSites.UNREACHABLE }) {
+            Thread.sleep(4000)
+            val again = runCatching { MapSites.find(net, s.titles) }.getOrDefault(emptyList())
+            appendLine("  siti di mappe, secondo tentativo: ${again.filter { r -> ms.none { it.site == r.site && it.status == r.status } }.map { "${it.site}: ${it.status} ${it.link?.url.orEmpty()}" }} rete ${synchronized(mapNet) { mapNet.toList().also { mapNet.clear() } }}")
+        }
         appendLine("  tempi: fonti ${t1 - t0} temi ${t2 - t1} mappe ${System.currentTimeMillis() - t2}")
     }
 }

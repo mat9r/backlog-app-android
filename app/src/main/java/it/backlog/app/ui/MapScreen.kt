@@ -79,6 +79,7 @@ import it.backlog.app.BacklogApp
 import it.backlog.app.data.GuideRepo
 import it.backlog.core.InteractiveMap
 import it.backlog.core.NetError
+import it.backlog.core.MappaRecente
 import it.backlog.core.PersonalMap
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -134,6 +135,16 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
     }
 
     val m: InteractiveMap? = personal?.toInteractive() ?: wikiView
+    // "Riprendi da dove eri": si ricorda l'ultima mappa aperta davvero
+    LaunchedEffect(source, img != null) {
+        val shown = m
+        if (img == null || shown == null) return@LaunchedEffect
+        val r = when (source) {
+            is MapSource.Personal -> MappaRecente(MappaRecente.MIA, source.mapId, shown.title, immagine = shown.imageUrl, totale = shown.markers.size)
+            is MapSource.Wiki -> MappaRecente(MappaRecente.WIKI, source.title, MappaRecente.shortName(source.title), api, shown.imageUrl, wikiMap?.markers?.size ?: shown.markers.size)
+        }
+        guide.update(gameId) { it.withRecentMap(r) }
+    }
     val foundKey = when (source) { is MapSource.Personal -> personal?.foundKey ?: ""; is MapSource.Wiki -> source.title }
     val found = data.trovati[foundKey].orEmpty().toSet()
     var hidden by remember { mutableStateOf(setOf<String>()) }

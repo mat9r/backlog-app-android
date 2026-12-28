@@ -69,6 +69,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import it.backlog.app.ui.BacklogTheme
 import it.backlog.app.ui.EditScreen
+import it.backlog.app.ui.GuideTabs
 import it.backlog.app.ui.LibraryScreen
 import it.backlog.app.ui.ReleasesScreen
 import it.backlog.app.ui.SettingsScreen
@@ -137,7 +138,7 @@ private fun App(vm: MainViewModel = viewModel()) {
         composable("main") { Main(vm, nav) }
         composable("gioco/nuovo") { EditScreen(vm, null) { nav.popBackStack() } }
         composable("gioco/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
-            EditScreen(vm, e.arguments?.getString("id"), onGuide = { id -> nav.navigate("guida/$id") }) { nav.popBackStack() }
+            EditScreen(vm, e.arguments?.getString("id"), onGuide = { id -> nav.navigate("guida/$id?tab=${GuideTabs.READ}") }) { nav.popBackStack() }
         }
         // ---------- guida del gioco ----------
         fun wikiRoute(id: String, api: String, t: String) = "wiki/$id?api=${Uri.encode(api)}&t=${Uri.encode(t)}"
@@ -158,7 +159,7 @@ private fun App(vm: MainViewModel = viewModel()) {
             val id = e.arguments?.getString("id").orEmpty()
             GuideScreen(
                 startTab = e.arguments?.getInt("tab") ?: 0,
-                onSearch = { nav.navigate("cerca/$id") },
+                onSearch = { nav.navigate("cerca/$id") }, onOpenGame = { nav.navigate("gioco/$id") },
                 gameId = id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) },
                 onMap = { a, t -> nav.navigate(mapRoute(id, a, t)) },
                 onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") },
@@ -287,14 +288,10 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
         NavHost(tabs, startDestination = "libreria") {
             composable("ingioco") {
                 PlayingScreen(
-                    games, onGuide = { id -> root.navigate("guida/$id") }, onOpenGame = open,
-                    onExplore = { id -> root.navigate("guida/$id?tab=1") },
-                    onPage = { id, a, t -> root.navigate("wiki/$id?api=${Uri.encode(a)}&t=${Uri.encode(t)}") },
-                    onPersonalMap = { id, m -> root.navigate("mappamia/$id?m=${Uri.encode(m)}") },
-                    contentPadding = pad,
+                    games, onGuide = { id -> root.navigate("guida/$id") }, onOpenGame = open, contentPadding = pad,
                 )
             }
-            composable("libreria") { LibraryScreen(games, enriching, open, { id -> root.navigate("guida/$id") }, selected, { selected = it?.takeIf { s -> s.isNotEmpty() } }, { visible = it }, pad) }
+            composable("libreria") { LibraryScreen(games, enriching, open, { id -> root.navigate("guida/$id?tab=${GuideTabs.READ}") }, selected, { selected = it?.takeIf { s -> s.isNotEmpty() } }, { visible = it }, pad) }
             composable("uscite") { ReleasesScreen(uscite, games, updating, vm::updateNow, { u, w -> vm.addFromRelease(u, w) }, pad) }
             composable("wishlist") { WishlistScreen(games, uscite, usato, open, { vm.bought(it) }, pad) }
             composable("statistiche") { StatsScreen(games, obiettivo, vm::setObiettivo, pad) }

@@ -5,7 +5,7 @@ package it.backlog.core
  * sulle wiki di serie, si separano quelle degli altri giochi guardando di cosa parlano i segnaposti.
  */
 object MapFinder {
-    data class Info(val title: String, val markers: Int, /** false = potrebbe essere di un altro gioco della serie */ val ofGame: Boolean)
+    data class Info(val title: String, val markers: Int, /** false = potrebbe essere di un altro gioco della serie */ val ofGame: Boolean, /** anteprima, piccola */ val thumb: String? = null)
 
     fun find(w: MediaWiki, titles: List<String>, own: Boolean): List<Info> {
         val id = GameIdentity(titles, runCatching { w.site().name }.getOrDefault(""), w.api)
@@ -27,12 +27,14 @@ object MapFinder {
         val usable = parsed.filter { (_, m) -> m.imageUrl.isNotEmpty() || m.imageName in urls }
             // meglio nessuna mappa che una con i segnaposti nel posto sbagliato
             .filter { (_, m) -> !(if (m.backgrounds.size > 1) m.withBackground(0, m.markers) else m).misplaced }
+        // anteprime per l'elenco: immagini piccole, non quelle della mappa intera
+        val thumbs = runCatching { w.fileUrls(usable.map { it.second.imageName }.filter { it.isNotEmpty() }.distinct(), 480) }.getOrDefault(emptyMap())
         val unsure = usable.filter { verdict[it.first] != GameIdentity.About.THIS }
         val asked = unsure.associate { (t, m) -> t to samples(t, m) }
         val cats = if (asked.isEmpty()) emptyMap() else runCatching { w.categoriesOf(asked.values.flatten()) }.getOrDefault(emptyMap())
         return usable.map { (t, m) ->
             val sure = verdict[t] == GameIdentity.About.THIS || aboutGame(asked[t].orEmpty(), cats, id)
-            Info(t, m.markers.size, sure)
+            Info(t, m.markers.size, sure, thumbs[m.imageName])
         }.sortedBy { !it.ofGame }
     }
 

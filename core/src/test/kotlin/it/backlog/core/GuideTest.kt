@@ -257,7 +257,49 @@ class MapSitesTest {
     }
 }
 
+class GuideHubTest {
+    private val pm = PersonalMap("p1", "Limgrave", "file:///a.jpg", segnaposti = listOf("a", "b", "c").map { InteractiveMap.Marker(it, "", 0.0, 0.0, it, "", "", "", emptyList()) })
+
+    @Test fun recentMaps() {
+        val w = MappaRecente(MappaRecente.WIKI, "Map:World", "World", "https://a/api.php", totale = 10)
+        val mine = MappaRecente(MappaRecente.MIA, "p1", "vecchio nome"); val gone = MappaRecente(MappaRecente.MIA, "p9", "eliminata")
+        var d = GuideData(mappe = listOf(pm), trovati = mapOf("Map:World" to listOf("1", "2"), "personale:p1" to listOf("a")))
+        for (m in listOf(w, gone, mine, w)) d = d.withRecentMap(m)
+        assertEquals(listOf("Map:World", "p1", "p9"), d.mappeRecenti.map { it.id })
+        assertEquals(listOf("World", "Limgrave"), d.recentMaps().map { it.nome })
+        assertEquals(listOf(2, 1), d.recentMaps().map { d.foundOn(it) })
+        assertEquals(3, d.recentMaps()[1].totale)
+        assertEquals(12, (1..30).fold(d) { a, i -> a.withRecentMap(MappaRecente(MappaRecente.SITO, "https://x/$i", "$i")) }.mappeRecenti.size)
+        assertEquals(d, JSON.decodeFromString(GuideData.serializer(), JSON.encodeToString(GuideData.serializer(), d)))
+    }
+
+    @Test fun foundNames() {
+        val d = GuideData(mappe = listOf(pm), trovati = mapOf("personale:p1" to listOf("a", "b", "tolto"), "personale:p9" to listOf("x"), "Map:Elden Ring/Caelid" to listOf("1"), "Map:Vuota" to emptyList()))
+        assertEquals(listOf(GuideData.Found("Limgrave", 2, 3), GuideData.Found("Caelid", 1, 0)), d.foundByMap())
+    }
+
+    @Test fun oneListOfSubjects() {
+        fun f(id: String, cat: String, n: Int, series: Boolean = false) = GuideTopics.Found(GuideTopics.TOPICS.first { it.key == id }, cat, n, emptyList(), series)
+        fun c(t: String, vararg e: String, cat: Boolean = false, series: Boolean = false) = WikiIndex.Card(t, e.map { WikiIndex.Entry(it, it, cat) }, series, WikiIndex.topicOf(t))
+        val s = WikiIndex.subjects(
+            listOf(c("Bosses", "Radahn", "Godrick"), c("Weapons", "Weapons", cat = true), c("Classes", "Hero", "Vagabond"), c("Armor", "X", "Y"), c("Enemies", "Dog", series = true)),
+            listOf(f("boss", "Bosses", 120), f("armi", "Weapons", 300)),
+        )
+        // un Boss solo; le armi della wiki sono la stessa categoria e non si ripetono; gli argomenti senza icona dopo gli altri
+        assertEquals(listOf("Bosses", "Weapons", "Armor", "Classes"), s.main.map { it.title })
+        assertEquals(120, s.main[0].size)
+        assertEquals(listOf(2, 1), s.more.map { it.entries.size }) // l'elenco dei boss della wiki e quello della serie restano raggiungibili
+        assertEquals(listOf("Enemies"), WikiIndex.subjects(listOf(c("Enemies", "Dog", series = true)), emptyList()).main.map { it.title })
+    }
+}
+
 class SavedWebTest {
+    @Test fun mapsAndPages() {
+        val l = listOf("https://mapgenie.io/elden-ring")
+        assertTrue(SavedWeb.isMap(p("$mg/maps/limgrave"), l)); assertTrue(SavedWeb.isMap(p("https://y.org/a", map = true), l))
+        assertTrue(!SavedWeb.isMap(p("https://eldenring.wiki.fextralife.com/Radahn"), l))
+    }
+
     private val mg = "https://mapgenie.io/elden-ring"
     private fun p(url: String, from: String? = null, game: String? = null, img: List<String> = emptyList(), map: Boolean = false, file: String = "/a.mht", t: Long = 1) = SavedWeb("t", url, file, t, from, game, img, map)
 

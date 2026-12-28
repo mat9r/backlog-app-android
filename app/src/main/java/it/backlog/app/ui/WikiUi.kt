@@ -214,7 +214,7 @@ fun WikiPageScreen(gameId: String, api: String, address: String, onBack: () -> U
             siteName = guide.siteName(api).orEmpty()
             guide.update(gameId) { d -> d.copy(recenti = (listOf(p.title) + d.recenti.filter { it != p.title }).take(15)) }
         } catch (e: Exception) {
-            err = "Pagina non disponibile senza connessione. Per leggerla offline salvala con ★ quando sei connesso, oppure scarica tutta la wiki (scheda Wiki)."
+            err = "Pagina non disponibile senza connessione. Per leggerla offline salvala con ★ quando sei connesso, oppure scarica la wiki (scheda Fonti)."
         }
     }
     LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(3000); toast = null } }

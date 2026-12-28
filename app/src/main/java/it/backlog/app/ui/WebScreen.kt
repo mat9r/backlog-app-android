@@ -104,9 +104,11 @@ fun WebScreen(url: String, gameId: String? = null, onClose: () -> Unit) {
             // una mappa pesante può non rispondere: dopo 20 secondi si tiene l'immagine
             val page = withTimeoutOrNull(20_000) { suspendCancellableCoroutine<String?> { c -> w.saveWebArchive(f.absolutePath, false) { p -> if (c.isActive) c.resume(p) } } }
             if (page == null && !hasPic) { savedMsg = "Non sono riuscito a salvare questa pagina."; return@launch }
+            val links = gameId?.let { g -> webMapLinks((ctx.applicationContext as it.backlog.app.BacklogApp).guide.data(g).value).map { l -> l.url } }.orEmpty()
+            val onMapSite = links.any { l -> url == l || SavedWeb.under(pageUrl, l) }
             store.addWeb(SavedWeb(pageTitle.ifBlank { pageUrl }, pageUrl, if (page != null) f.absolutePath else "", System.currentTimeMillis(), from = url, game = gameId, images = if (hasPic) listOf(pic.absolutePath) else emptyList(), map = isMap))
             savedMsg = (if (isMap && hasPic) "Salvata l'immagine della zona che vedi: senza connessione la mappa non si muove. Per un'altra zona spostati e salva di nuovo." else "Pagina salvata.") +
-                (if (gameId != null) " La trovi nella guida del gioco, scheda Mappe, e nella scheda In gioco." else " La trovi nella scheda In gioco.")
+                (if (gameId == null) " La trovi in In gioco, tra le pagine salvate." else if (isMap || onMapSite) " La trovi nella guida del gioco: Mappe, filtro Offline." else " La trovi nella guida del gioco: Guida, Salvate.")
         }
     }
     // senza connessione si prova la memoria del browser: se il sito permette di conservarla, la mappa già aperta torna con i suoi segnalini

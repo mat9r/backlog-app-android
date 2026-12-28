@@ -12,7 +12,7 @@ import java.net.URLDecoder
 object WikiIndex {
     data class Entry(val label: String, val target: String, val category: Boolean = false)
     /** [ofSeries]: voce generale di una wiki che copre più giochi. */
-    data class Card(val title: String, val entries: List<Entry>, val ofSeries: Boolean = false, val topic: GuideTopics.Topic? = null) {
+    data class Card(val title: String, val entries: List<Entry>, val ofSeries: Boolean = false, val topic: GuideTopics.Topic? = null, /** pagine della categoria, se si sa */ val size: Int = 0) {
         /** una voce sola si apre direttamente, senza passare dall'elenco */
         val single: Entry? get() = entries.singleOrNull()
     }
@@ -170,6 +170,25 @@ object WikiIndex {
         return home.copy(cards = merge(own + series + if (own.size + series.size < FEW) cards(true) else emptyList()))
     }
     const val FEW = 4
+
+    /** Un solo elenco di argomenti: [main] quelli da mostrare subito, [more] tutto il resto (doppioni compresi: spesso sono elenchi diversi). */
+    data class Subjects(val main: List<Card>, val more: List<Card>)
+
+    /**
+     * Unisce gli argomenti presi dalle categorie ([topics]) e l'indice scritto dalla wiki ([cards]).
+     * Ogni argomento riconosciuto compare una volta sola; prima quelli di questo gioco, poi quelli di tutta la serie se sono pochi.
+     */
+    fun subjects(cards: List<Card>, topics: List<GuideTopics.Found>, max: Int = 14): Subjects {
+        val fromTopics = topics.map { f -> Card(f.category, listOf(Entry(f.category, f.category, true)), f.ofSeries, f.topic, f.size) }
+        fun same(a: Card, b: Card) = a.single != null && b.single != null && a.single!!.category == b.single!!.category && fold(a.single!!.target) == fold(b.single!!.target)
+        val all = ArrayList<Card>()
+        for (c in fromTopics + cards) if (all.none { same(it, c) }) all += c
+        val main = ArrayList<Card>()
+        fun take(l: List<Card>) { for (c in l) if (main.size < max && (c.topic == null || main.none { it.topic == c.topic })) main += c }
+        take(all.filter { !it.ofSeries && it.topic != null }); take(all.filter { !it.ofSeries && it.topic == null })
+        if (main.size < FEW) take(all.filter { it.ofSeries })
+        return Subjects(main, all.filter { c -> main.none { it === c } })
+    }
 
     /** Argomento riconosciuto ("Bosses" -> Boss), per icona e nome italiano. */
     fun topicOf(title: String): GuideTopics.Topic? = GuideTopics.TOPICS.map { it to GuideTopics.matchScore(title, it) }.filter { it.second >= 3 }.maxByOrNull { it.second }?.first

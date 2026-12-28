@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class GuideData(
     val wikiApi: String? = null,
-    /** tutte le wiki trovate per il gioco (Fandom, wiki.gg…): wikiApi è quella in uso nella scheda Wiki */
+    /** tutte le wiki trovate per il gioco (Fandom, wiki.gg…): wikiApi è quella in uso nella scheda Guida */
     val wikiTrovate: List<String> = emptyList(),
     /** wiki verificate dalla ricerca automatica: parlano davvero del gioco */
     val wikiVerificate: List<WikiInfo> = emptyList(),
@@ -44,7 +44,44 @@ data class GuideData(
     val sessioni: List<Sessione> = emptyList(),
     /** diario di gioco: note veloci, anche con foto */
     val diario: List<VoceDiario> = emptyList(),
-)
+    /** ultime mappe aperte, dalla più recente ("Riprendi da dove eri") */
+    val mappeRecenti: List<MappaRecente> = emptyList(),
+) {
+    fun withRecentMap(m: MappaRecente) = copy(mappeRecenti = (listOf(m) + mappeRecenti.filter { it.key != m.key }).take(12))
+
+    /** Le mappe aperte di recente che ci sono ancora; quelle proprie con nome e segnaposti di adesso. */
+    fun recentMaps(): List<MappaRecente> = mappeRecenti.mapNotNull { r ->
+        if (r.tipo != MappaRecente.MIA) r
+        else mappe.firstOrNull { it.id == r.id }?.let { r.copy(nome = it.nome, immagine = it.immagine, totale = it.segnaposti.size) }
+    }
+
+    fun foundOn(m: MappaRecente): Int = when (m.tipo) {
+        MappaRecente.MIA -> trovati["personale:${m.id}"].orEmpty().size
+        MappaRecente.WIKI -> trovati[m.id].orEmpty().size
+        else -> 0
+    }
+
+    /** Segnaposti trovati, mappa per mappa. [Found.total] = 0 se non si sa quanti sono. Le mappe eliminate non contano. */
+    data class Found(val name: String, val found: Int, val total: Int)
+    fun foundByMap(): List<Found> = trovati.filterValues { it.isNotEmpty() }.mapNotNull { (k, l) ->
+        if (k.startsWith("personale:")) mappe.firstOrNull { it.foundKey == k }?.let { m ->
+            val ids = m.segnaposti.mapTo(HashSet()) { it.id }
+            Found(m.nome, l.count { it in ids }, m.segnaposti.size).takeIf { it.found > 0 }
+        }
+        else Found(MappaRecente.shortName(k), l.size, mappeRecenti.firstOrNull { it.tipo == MappaRecente.WIKI && it.id == k }?.totale?.coerceAtLeast(l.size) ?: 0)
+    }
+}
+
+/** Una mappa aperta di recente. [id]: titolo sulla wiki, id della mappa propria o indirizzo del sito. */
+@Serializable
+data class MappaRecente(val tipo: String, val id: String, val nome: String, val api: String? = null, val immagine: String? = null, val totale: Int = 0) {
+    val key get() = "$tipo|${api.orEmpty()}|$id"
+    companion object {
+        const val WIKI = "wiki"; const val MIA = "mia"; const val SITO = "sito"
+        /** "Map:Elden Ring/Limgrave" -> "Limgrave" */
+        fun shortName(title: String) = title.substringAfterLast(':').substringAfterLast('/').trim().ifEmpty { title }
+    }
+}
 
 /** Una wiki verificata. [propria]: dedicata a questo gioco, altrimenti copre tutta una serie. [pagina]: la pagina del gioco. */
 @Serializable

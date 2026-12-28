@@ -39,6 +39,9 @@ data class SavedWeb(
         fun ofGame(all: List<SavedWeb>, gameId: String, links: List<String>): List<SavedWeb> =
             all.filter { p -> p.game == gameId || p.game == null && links.any { l -> p.from == l || under(p.url, l) } }
 
+        /** È una mappa (e non una pagina da leggere)? [mapLinks]: le pagine di mappe del gioco sui siti specializzati. */
+        fun isMap(p: SavedWeb, mapLinks: List<String>): Boolean = p.map || mapLinks.any { l -> p.from == l || under(p.url, l) }
+
         /** La copia da proporre quando [url] non si carica. */
         fun forUrl(all: List<SavedWeb>, vararg url: String): SavedWeb? =
             url.firstNotNullOfOrNull { u -> all.firstOrNull { it.url == u || it.from == u } } ?: url.firstNotNullOfOrNull { u -> all.firstOrNull { under(it.url, u) } }

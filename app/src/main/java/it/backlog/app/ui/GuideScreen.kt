@@ -481,9 +481,9 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
     var mgAsk by remember { mutableStateOf(false) }
     var sitesBusy by remember { mutableStateOf(false) }
     // la prima volta si cercano da soli i siti di mappe
-    LaunchedEffect(g.id) {
-        // (e di nuovo quando un aggiornamento dell'app aggiunge altri siti)
-        if (data.mappeVersione < MapSites.VERSION) { sitesBusy = true; runCatching { guide.findMapSites(g) }; sitesBusy = false }
+    // (e di nuovo quando un aggiornamento dell'app aggiunge altri siti); prima servono le fonti, che danno il titolo inglese
+    LaunchedEffect(g.id, data.fontiVersione) {
+        if (data.fontiVersione >= GuideRepo.SOURCES_VERSION && data.mappeVersione < MapSites.VERSION) { sitesBusy = true; runCatching { guide.findMapSites(g) }; sitesBusy = false }
     }
     var mgUrl by remember { mutableStateOf("") }
     var mgName by remember { mutableStateOf("") }

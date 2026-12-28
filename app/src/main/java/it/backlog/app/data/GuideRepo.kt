@@ -364,7 +364,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
                 mappeWeb = (found + cur.mappeWeb.filter { old -> res.none { r -> r.site == old.nome && r.status != MapSites.UNREACHABLE } }).distinctBy { it.nome },
                 mapGenie = found.firstOrNull { it.nome == "Map Genie" }?.url ?: cur.mapGenie,
                 // senza rete la ricerca si rifà alla prossima apertura
-                mappeVersione = if (res.count { it.status == MapSites.UNREACHABLE } * 2 < res.size) MapSites.VERSION else cur.mappeVersione,
+                mappeVersione = if (cur.fontiCercate && res.count { it.status == MapSites.UNREACHABLE } * 2 < res.size) MapSites.VERSION else cur.mappeVersione,
             )
         }
         found

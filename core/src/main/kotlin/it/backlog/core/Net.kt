@@ -16,6 +16,15 @@ const val WIKI_UA = "IlMioBacklog/0.2 (app Android personale)"
 const val BROWSER_UA =
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
+/**
+ * Come presentarsi per scaricare un'immagine: quelle delle wiki (Fandom in particolare) rifiutano un finto Chrome,
+ * lì l'app dice chi è. Va usato per ogni immagine, altrimenti copie di mappe e pagine offline restano senza.
+ */
+fun imageUa(url: String): String {
+    val host = url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+    return if (host.endsWith("nocookie.net") || host.endsWith("fandom.com") || "wiki" in host) WIKI_UA else BROWSER_UA
+}
+
 /** Accesso a internet condiviso da tutte le fonti. Le richieste partono dal telefono, come quelle di un browser. */
 class Net(val client: OkHttpClient = defaultClient()) {
 

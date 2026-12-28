@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         // Su GitHub Actions ogni compilazione ha un numero nuovo, così Android accetta l'aggiornamento.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionName = providers.gradleProperty("versione").get()
     }
 
     val ks = System.getenv("KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }

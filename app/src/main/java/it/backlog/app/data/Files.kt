@@ -9,7 +9,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.exifinterface.media.ExifInterface
 import it.backlog.core.exportBackup
-import it.backlog.core.BROWSER_UA
+import it.backlog.core.imageUa
 import it.backlog.app.BacklogApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -114,7 +114,7 @@ object MapImages {
     suspend fun download(ctx: Context, client: okhttp3.OkHttpClient, url: String, id: String): String = withContext(Dispatchers.IO) {
         val ext = url.substringBefore('?').substringAfterLast('.', "png").lowercase().take(4).filter { it.isLetter() }.ifEmpty { "png" }
         val f = File(dir(ctx), "$id.$ext")
-        client.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", BROWSER_UA).build()).execute().use { r ->
+        client.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", imageUa(url)).build()).execute().use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}")
             f.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
         }

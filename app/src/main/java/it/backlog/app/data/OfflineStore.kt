@@ -1,7 +1,7 @@
 package it.backlog.app.data
 
 import android.content.Context
-import it.backlog.core.BROWSER_UA
+import it.backlog.core.imageUa
 import it.backlog.core.JSON
 import it.backlog.core.MediaWiki
 import it.backlog.core.SavedWeb
@@ -85,7 +85,7 @@ class OfflineStore(private val ctx: Context) {
                 val ext = u.substringBefore('?').substringBefore("/revision").substringAfterLast('.', "img").lowercase().filter { it.isLetter() }.take(4).ifEmpty { "img" }
                 val f = File(imgDir(api), hash(u) + "." + ext)
                 if (!f.exists()) runCatching {
-                    client.newCall(Request.Builder().url(u).header("User-Agent", BROWSER_UA).build()).execute().use { r ->
+                    client.newCall(Request.Builder().url(u).header("User-Agent", imageUa(u)).build()).execute().use { r ->
                         if (r.isSuccessful) f.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
                     }
                 }

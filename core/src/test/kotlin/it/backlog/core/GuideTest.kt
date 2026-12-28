@@ -258,6 +258,11 @@ class MapSitesTest {
 }
 
 class GuideHubTest {
+    @Test fun wikiImagesWithRealName() {
+        for (u in listOf("https://static.wikia.nocookie.net/a/b.png", "https://eldenring.wiki.gg/images/x.webp", "https://mario.wiki.gallery/i.png", "https://upload.wikimedia.org/i.jpg")) assertEquals(WIKI_UA, imageUa(u))
+        assertEquals(BROWSER_UA, imageUa("https://cdn.cloudflare.steamstatic.com/steam/wiki.jpg"))
+    }
+
     private val pm = PersonalMap("p1", "Limgrave", "file:///a.jpg", segnaposti = listOf("a", "b", "c").map { InteractiveMap.Marker(it, "", 0.0, 0.0, it, "", "", "", emptyList()) })
 
     @Test fun recentMaps() {

@@ -10,7 +10,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :app:testDebugUnitTest --no-daemon -q 2>&1 | grep -v "^WARNING\|^warning" | tail -150
+      - run: ./gradlew :app:testDebugUnitTest --no-daemon -q > log.txt 2>&1 || true
+      - run: |
+          echo INIZIO-ESITO
+          grep "^e: " log.txt || true
+          for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A14 "<failure" $f | cut -c1-250; grep "^\(fonti\|mappe\|copia\|gioco\|[0-4] \)\|<system-out>" $f | cut -c1-600; done || true
+          echo FINE-ESITO
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: schermate, path: app/build/schermate, retention-days: 1 }

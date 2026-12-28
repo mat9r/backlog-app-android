@@ -109,6 +109,13 @@ fun WebScreen(url: String, gameId: String? = null, onClose: () -> Unit) {
                 (if (gameId != null) " La trovi nella guida del gioco, scheda Mappe, e nella scheda In gioco." else " La trovi nella scheda In gioco.")
         }
     }
+    // senza connessione si prova la memoria del browser: se il sito permette di conservarla, la mappa già aperta torna con i suoi segnalini
+    var offlineNow by remember { mutableStateOf(!isArchive && !online(ctx)) }
+    var offlineNoteClosed by remember { mutableStateOf(false) }
+    fun reload() {
+        offlineNow = !showingCopy && !online(ctx)
+        web?.let { w -> w.settings.cacheMode = cacheMode(offlineNow); w.reload() }
+    }
     fun openOutside() { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(current))) } }
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else onClose() }
     DisposableEffect(Unit) { onDispose { CookieManager.getInstance().flush(); web?.destroy() } }
@@ -123,7 +130,7 @@ fun WebScreen(url: String, gameId: String? = null, onClose: () -> Unit) {
             },
             navigationIcon = { IconButton(onClose) { Icon(Icons.Filled.Close, "Chiudi") } },
             actions = {
-                IconButton({ web?.reload() }) { Icon(Icons.Filled.Refresh, "Ricarica") }
+                IconButton({ reload() }) { Icon(Icons.Filled.Refresh, "Ricarica") }
                 Box {
                     IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Altro") }
                     DropdownMenu(menu, { menu = false }) {
@@ -193,6 +200,7 @@ fun WebScreen(url: String, gameId: String? = null, onClose: () -> Unit) {
                             override fun onProgressChanged(view: WebView, p: Int) { progress = p }
                             override fun onReceivedTitle(view: WebView, t: String?) { title = t.orEmpty() }
                         }
+                        settings.cacheMode = cacheMode(offlineNow)
                         loadUrl(url)
                         web = this
                     }
@@ -203,8 +211,8 @@ fun WebScreen(url: String, gameId: String? = null, onClose: () -> Unit) {
                 Text(m, fontSize = 13.sp, color = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xE617804C)).padding(horizontal = 12.dp, vertical = 8.dp))
                 LaunchedEffect(m) { delay(8000); savedMsg = null }
             }
-            val offlineCopy = if (problem != null && !showingCopy) store.webFor(current, url) else null
-            val msg = problem ?: if (slow) "La pagina ci mette molto a caricare. Alcuni siti di mappe funzionano meglio nel browser del telefono o in versione desktop." else null
+            val offlineCopy = if ((problem != null || offlineNow) && !showingCopy) store.webFor(current, url) else null
+            val msg = problem ?: if (offlineNow && !showingCopy && !offlineNoteClosed) "Sei senza connessione: vedi quello che il telefono ha conservato dall'ultima visita, può mancare qualcosa." else if (slow) "La pagina ci mette molto a caricare. Alcuni siti di mappe funzionano meglio nel browser del telefono o in versione desktop." else null
             if (msg != null) Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surface).padding(14.dp),
@@ -214,17 +222,23 @@ fun WebScreen(url: String, gameId: String? = null, onClose: () -> Unit) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     offlineCopy?.let { c -> Button({ problem = null; web?.settings?.allowFileAccess = true; web?.loadUrl("file://" + c.main) }) { Text("Apri la copia offline") } }
                     Button({ openOutside() }) { Text("Apri nel browser") }
-                    if (web != null) OutlinedButton({ problem = null; slow = false; web?.reload() }) { Text("Ricarica") }
+                    if (web != null) OutlinedButton({ problem = null; slow = false; reload() }) { Text("Ricarica") }
                     if (web != null && !desktop) OutlinedButton({
                         desktop = true; problem = null; slow = false
                         web?.let { w -> w.settings.userAgentString = ua(w, true); w.reload() }
                     }) { Text("Versione desktop") }
-                    TextButton({ problem = null; slow = false }) { Text("Chiudi") }
+                    TextButton({ problem = null; slow = false; offlineNoteClosed = true }) { Text("Chiudi") }
                 }
             }
         }
     }
 }
+
+private fun online(ctx: android.content.Context) =
+    (ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).activeNetwork != null
+
+private fun cacheMode(offline: Boolean) =
+    if (offline) android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK else android.webkit.WebSettings.LOAD_DEFAULT
 
 /** La pagina contiene una mappa interattiva? (le librerie di mappe più usate, o un disegno grande) */
 private const val MAP_JS = "(function(){if(document.querySelector('.leaflet-container,.mapboxgl-map,.maplibregl-map,.ol-viewport,iframe[src*=\"map\" i]'))return true;" +

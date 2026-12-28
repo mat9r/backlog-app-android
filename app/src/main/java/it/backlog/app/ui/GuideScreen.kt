@@ -589,8 +589,14 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
                     val savedHere = SavedWeb.ofGame(allSaved, g.id, links.map { it.url } + data.wikiWeb.map { it.url })
                     if (savedHere.isNotEmpty()) {
                         Text("Salvate offline", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-                        Hint("Delle mappe interattive resta l'immagine della zona salvata, da ingrandire con due dita.")
-                        SavedWebList(savedHere) { offline.removeWeb(it.url) }
+                        Hint("Delle mappe interattive resta l'immagine della zona salvata, con i segnalini che si vedevano. Tocca \"+ Segnaposti\" per farne una mappa tua, con segnaposti da toccare e segnare come trovati.")
+                        SavedWebList(savedHere, onPins = { w, f ->
+                            scope.launch {
+                                runCatching { guide.createMap(g.id, w.title.take(60), android.net.Uri.fromFile(java.io.File(f)), null) }
+                                    .onSuccess { onPersonalMap(it.id) }
+                                    .onFailure { android.widget.Toast.makeText(ctx, "Non riesco a usare questa immagine.", android.widget.Toast.LENGTH_LONG).show() }
+                            }
+                        }) { offline.removeWeb(it.url) }
                     } else if (links.isNotEmpty()) Hint("Per averle senza connessione: apri una mappa, inquadra la zona e tocca ⋮ → Salva per leggere offline.")
                     val status by guide.mapSiteStatus.collectAsState()
                     status[g.id]?.let { rs ->

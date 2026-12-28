@@ -12,6 +12,7 @@ import android.view.View
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -19,11 +20,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -36,9 +43,12 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import kotlin.coroutines.resume
 
-/** Elenco di pagine salvate dal browser interno: titolo, immagini delle zone salvate, elimina. */
+/**
+ * Elenco di pagine salvate dal browser interno: titolo, immagini delle zone salvate, elimina.
+ * [onPins]: usa un'immagine salvata come mappa propria, su cui mettere i segnaposti.
+ */
 @Composable
-fun SavedWebList(pages: List<SavedWeb>, onDelete: (SavedWeb) -> Unit) {
+fun SavedWebList(pages: List<SavedWeb>, onPins: ((SavedWeb, String) -> Unit)? = null, onDelete: (SavedWeb) -> Unit) {
     val uri = LocalUriHandler.current
     pages.forEach { w ->
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -50,6 +60,13 @@ fun SavedWebList(pages: List<SavedWeb>, onDelete: (SavedWeb) -> Unit) {
                 if (w.images.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     w.images.forEachIndexed { i, f ->
                         AssistChip({ uri.openUri("file://$f") }, label = { Text(if (w.images.size == 1) "Immagine" else "Immagine ${w.images.size - i}") })
+                    }
+                    if (onPins != null) Box {
+                        var pick by remember { mutableStateOf(false) }
+                        AssistChip({ if (w.images.size == 1) onPins(w, w.images[0]) else pick = true }, label = { Text("+ Segnaposti") })
+                        DropdownMenu(pick, { pick = false }) {
+                            w.images.forEachIndexed { i, f -> DropdownMenuItem(text = { Text("Su Immagine ${w.images.size - i}") }, onClick = { pick = false; onPins(w, f) }) }
+                        }
                     }
                     if (w.file.isNotEmpty()) AssistChip({ uri.openUri("file://" + w.file) }, label = { Text("Pagina") })
                 }

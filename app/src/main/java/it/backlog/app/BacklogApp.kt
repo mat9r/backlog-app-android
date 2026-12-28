@@ -34,9 +34,9 @@ class BacklogApp : Application(), ImageLoaderFactory {
         offline = OfflineStore(this)
         guide = GuideRepo(this, repo, offline)
         sessions = SessionManager(this, repo, guide)
-        Updater.scheduleVersionCheck(this)
-        Updater.schedule(this)
-        Updater.scheduleBackup(this)
+        runCatching { Updater.scheduleVersionCheck(this) }
+        runCatching { Updater.schedule(this) }
+        runCatching { Updater.scheduleBackup(this) }
     }
 
     /** Copertine: scaricate una volta e tenute in cache sul telefono (fino a 250 MB), così si vedono anche offline. */

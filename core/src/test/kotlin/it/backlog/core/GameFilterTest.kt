@@ -163,8 +163,8 @@ class GameFilterTest {
         val pages = games + mapOf("BioWare" to listOf("Companies"), "Geth" to listOf("Races"), "Saren" to listOf("Mass Effect characters"), "Harbinger" to listOf("Mass Effect 2 enemies"), "Archon" to listOf("Mass Effect: Andromeda characters"), "Marauder" to listOf("Mass Effect 3 enemies"))
         fun a(t: String) = "<a href=\"/wiki/${t.replace(' ', '_')}\" title=\"$t\">$t</a>"
         val w = wiki(pages, html = "<div class=\"mw-parser-output\"><p>Mass Effect Legendary Edition is a compilation of the video games ${a("Mass Effect 2")} and ${a("Mass Effect 3")}, made by ${a("BioWare")}.</p></div>")
-        val r = GameFilter(w, listOf("Mass Effect Legendary Edition"), false, "Mass Effect Wiki").split(listOf("Geth", "Saren", "Harbinger", "Archon", "Marauder")) { it }
-        assertEquals(listOf("Saren", "Harbinger", "Marauder"), r.mine); assertEquals(listOf("Geth"), r.general); assertEquals(listOf("Archon"), r.others)
+        val r = GameFilter(w, listOf("Mass Effect Legendary Edition"), false, "Mass Effect Wiki").split(listOf("Geth", "Saren", "Harbinger", "Archon", "Marauder", "Mass Effect", "Mass Effect: Andromeda")) { it }
+        assertEquals(listOf("Saren", "Harbinger", "Marauder", "Mass Effect"), r.mine); assertEquals(listOf("Geth"), r.general); assertEquals(listOf("Archon", "Mass Effect: Andromeda"), r.others)
     }
 
     @Test fun ricercaConIlNomeDelGioco() {

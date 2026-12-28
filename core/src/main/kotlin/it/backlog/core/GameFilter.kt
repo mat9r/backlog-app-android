@@ -173,7 +173,7 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
 
     /** Di chi parla un nome; [acr] = sigle che in questo gruppo di pagine compaiono in più categorie. */
     private fun about(name: String, category: Boolean, acr: Set<String>): GameIdentity.About {
-        if (site.isNotEmpty() && fold(name) == site) return GameIdentity.About.THIS
+        if (site.isNotEmpty() && fold(name) == site || fold(name) in alias.names) return GameIdentity.About.THIS
         if (own) { if (scope.sequel(name)) return GameIdentity.About.OTHER } else {
             if (acronyms(name, category).any { known[fold(it)] == GameIdentity.About.OTHER }) return GameIdentity.About.OTHER
             if (alias.ids.isNotEmpty() && MEDIA.containsMatchIn(name)) return GameIdentity.About.NONE

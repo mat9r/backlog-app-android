@@ -72,6 +72,7 @@ import it.backlog.core.NintendoEu
 import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
 import it.backlog.core.SavedLink
+import it.backlog.core.GameFilter
 import it.backlog.core.GuideTopics
 import it.backlog.core.PlayTime
 import it.backlog.core.Sessione
@@ -204,7 +205,9 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
     var msg by remember { mutableStateOf<String?>(null) }
     var webMsg by remember { mutableStateOf<String?>(null) }
     var q by remember { mutableStateOf("") }
-    var hits by remember { mutableStateOf<List<MediaWiki.SearchHit>?>(null) }
+    var hits by remember { mutableStateOf<GameFilter.Split<MediaWiki.SearchHit>?>(null) }
+    var otherHits by remember(q) { mutableStateOf(false) }
+    var hitsBusy by remember { mutableStateOf(false) }
     var home by remember(api) { mutableStateOf<WikiIndex.Home?>(null) }
     var homeFailed by remember(api) { mutableStateOf(false) }
     var homeRetry by remember { mutableIntStateOf(0) }
@@ -216,12 +219,11 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
     }
     LaunchedEffect(api) { site = api?.let { a -> runCatching { withContext(Dispatchers.IO) { guide.wiki(a).site() } }.getOrNull() } }
     LaunchedEffect(api, q) {
-        if (api == null || q.trim().length < 2) { hits = null; return@LaunchedEffect }
+        if (api == null || q.trim().length < 2) { hits = null; hitsBusy = false; return@LaunchedEffect }
+        hitsBusy = true
         delay(400)
-        // senza connessione si cerca nei titoli delle pagine salvate sul telefono
-        hits = runCatching { withContext(Dispatchers.IO) { guide.wiki(api).search(q.trim()) } }.getOrElse {
-            guide.offline.search(api, q.trim()).map { t -> MediaWiki.SearchHit(t, "salvata offline") }
-        }
+        hits = guide.search(api, g.id, q.trim())
+        hitsBusy = false
     }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         webMsg?.let { m -> item { Text(m, fontSize = 13.sp, color = LocalPalette.current.done.fg) } }
@@ -282,10 +284,16 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
                 )
             }
             val h = hits
+            if (hitsBusy) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Hint("Cerco le pagine di questo gioco…") } }
             if (h != null) {
-                if (h.isEmpty()) item { Hint("Nessun risultato.") }
-                items(h) { r -> PageRow(r.title, r.snippet) { onPage(api, r.title) } }
-            } else {
+                if (h.all.isEmpty()) item { Hint("Nessun risultato.") }
+                else if (h.shown.isEmpty()) item { Hint("Niente su questo gioco: la wiki ha trovato solo pagine di altri giochi.") }
+                items(h.mine) { r -> PageRow(r.title, r.snippet) { onPage(api, r.title) } }
+                if (h.general.isNotEmpty()) item { GeneralHeader() }
+                items(h.general) { r -> PageRow(r.title, r.snippet) { onPage(api, r.title) } }
+                if (h.others.isNotEmpty()) item { OthersToggle(h.others.size, otherHits) { otherHits = !otherHits } }
+                if (otherHits) items(h.others) { r -> PageRow(r.title, r.snippet) { onPage(api, r.title) } }
+            } else if (!hitsBusy) {
                 val hm = home
                 when {
                     hm != null -> {
@@ -298,7 +306,7 @@ private fun WikiTab(g: Game, data: GuideData, searching: Boolean, onPage: (Strin
                         items(mine.chunked(2)) { row -> IndexRow(row, data, api, onPage, onCategory) }
                         if (series.isNotEmpty()) item {
                             Text(if (mine.isEmpty()) "Indice della wiki" else "Di tutta la wiki", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
-                            Hint("Questa wiki copre più giochi: qui dentro ci sono anche pagine degli altri titoli della serie.")
+                            Hint("Questa wiki copre più giochi: quando apri un argomento trovi prima le pagine di questo gioco, le altre restano nascoste.")
                         }
                         items(series.chunked(2)) { row -> IndexRow(row, data, api, onPage, onCategory) }
                         if (hm.cards.isEmpty()) item { Hint("Questa wiki non ha un indice che so leggere: usa la ricerca qui sopra o la scheda Esplora.") }
@@ -371,6 +379,18 @@ private fun GamePageCard(h: WikiIndex.Home, onOpen: (String) -> Unit) {
             }
         }
     }
+}
+
+/** Sulle wiki di serie: da qui in poi pagine che la wiki non assegna a un gioco preciso. */
+@Composable
+internal fun GeneralHeader() = Column(Modifier.padding(top = 8.dp)) {
+    Text("Comuni alla serie", fontWeight = FontWeight.SemiBold)
+    Hint("Per queste pagine la wiki non dice di quale gioco parlano.")
+}
+
+@Composable
+internal fun OthersToggle(n: Int, open: Boolean, onClick: () -> Unit) = TextButton(onClick) {
+    Text(if (open) "Nascondi quelle di altri giochi" else if (n == 1) "Mostra anche 1 pagina di altri giochi" else "Mostra anche $n pagine di altri giochi")
 }
 
 /** Due schede dell'indice affiancate, come in Esplora. */
@@ -603,7 +623,7 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
         },
         confirmButton = {}, dismissButton = { TextButton({ chooser = false }) { Text("Annulla") } },
     )
-    if (wikiPicker && api != null) WikiImagePicker(api, onDismiss = { wikiPicker = false }) { img -> wikiPicker = false; pendingWiki = img }
+    if (wikiPicker && api != null) WikiImagePicker(g, api, onDismiss = { wikiPicker = false }) { img -> wikiPicker = false; pendingWiki = img }
     if (pendingUri != null || pendingWiki != null) {
         var name by remember { mutableStateOf(pendingWiki?.title?.substringBeforeLast('.')?.replace('_', ' ') ?: "Mappa ${data.mappe.size + 1}") }
         androidx.compose.material3.AlertDialog(
@@ -618,11 +638,11 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
 
 /** Griglia delle immagini di mappa trovate nella wiki. */
 @Composable
-private fun WikiImagePicker(api: String, onDismiss: () -> Unit, onPick: (MediaWiki.WikiImage) -> Unit) {
+private fun WikiImagePicker(g: Game, api: String, onDismiss: () -> Unit, onPick: (MediaWiki.WikiImage) -> Unit) {
     val guide = (LocalContext.current.applicationContext as BacklogApp).guide
     var imgs by remember { mutableStateOf<List<MediaWiki.WikiImage>?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(api) { val r = runCatching { guide.wikiMapImages(api) }; imgs = r.getOrNull(); failed = r.isFailure }
+    LaunchedEffect(api) { val r = runCatching { guide.wikiMapImages(api, g) }; imgs = r.getOrNull(); failed = r.isFailure }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Immagini di mappe nella wiki") },
@@ -957,7 +977,8 @@ private fun ExploreTab(g: Game, data: GuideData, searching: Boolean, onCategory:
     var topics by remember(api) { mutableStateOf<List<GuideTopics.Found>?>(null) }
     var failed by remember(api) { mutableStateOf(false) }
     var showAll by remember { mutableStateOf(false) }
-    var all by remember(api) { mutableStateOf<List<String>?>(null) }
+    var all by remember(api) { mutableStateOf<GameFilter.Split<String>?>(null) }
+    var otherCats by remember(api) { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
     var site by remember(api) { mutableStateOf<String?>(null) }
     LaunchedEffect(api) {
@@ -966,7 +987,7 @@ private fun ExploreTab(g: Game, data: GuideData, searching: Boolean, onCategory:
         val r = runCatching { guide.topics(api, g) }
         topics = r.getOrNull(); failed = r.isFailure
     }
-    LaunchedEffect(showAll, api) { if (showAll && api != null && all == null) all = runCatching { guide.allCategories(api) }.getOrDefault(emptyList()) }
+    LaunchedEffect(showAll, api) { if (showAll && api != null && all == null) all = runCatching { guide.allCategories(api, g) }.getOrDefault(GameFilter.Split()) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (api == null) {
             item {
@@ -1008,7 +1029,7 @@ private fun ExploreTab(g: Game, data: GuideData, searching: Boolean, onCategory:
                 rows(mine)
                 if (series.isNotEmpty()) item {
                     Text(if (mine.isEmpty()) "Dalla wiki" else "Di tutta la wiki", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
-                    Hint("Questa wiki copre più giochi: qui dentro ci sono anche pagine degli altri titoli della serie.")
+                    Hint("Questa wiki copre più giochi: quando apri un argomento trovi prima le pagine di questo gioco, le altre restano nascoste.")
                 }
                 rows(series)
             }
@@ -1027,7 +1048,13 @@ private fun ExploreTab(g: Game, data: GuideData, searching: Boolean, onCategory:
             item { OutlinedTextField(filter, { filter = it }, placeholder = { Text("Filtra le categorie") }, singleLine = true, leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth()) }
             val l = all
             if (l == null) item { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
-            else items(l.filter { filter.isBlank() || it.contains(filter.trim(), true) }.take(200)) { c -> PageRow(c, null) { onCategory(api, c) } }
+            else {
+                fun List<String>.pick() = filter { c -> filter.isBlank() || c.contains(filter.trim(), true) }.take(200)
+                items(l.shown.pick()) { c -> PageRow(c, null) { onCategory(api, c) } }
+                val rest = l.others.pick()
+                if (rest.isNotEmpty()) item { OthersToggle(rest.size, otherCats) { otherCats = !otherCats } }
+                if (otherCats) items(rest) { c -> PageRow(c, null) { onCategory(api, c) } }
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ package it.backlog.app.data
 import android.content.Context
 import android.util.LruCache
 import it.backlog.core.Game
+import it.backlog.core.GameFilter
 import it.backlog.core.GameIdentity
 import it.backlog.core.GuideData
 import it.backlog.core.InteractiveMap
@@ -94,7 +95,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         val s = SourceFinder(net, ::wiki).find(g, cur.titoloEn, (listOfNotNull(cur.wikiApi) + cur.wikiTrovate).distinct())
         val web = webWikis(s.titles)
         update(g.id) { it.withSources(s, web, SOURCES_VERSION) }
-        topicCache.clear(); mapLists.clear(); indexCache.clear()
+        topicCache.clear(); mapLists.clear(); indexCache.clear(); filters.clear()
         data(g.id).value
     }
 
@@ -192,13 +193,17 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
             val name = runCatching { wiki(api).site().name }.getOrNull() ?: return@mapNotNull null
             val maps = runCatching { mapList(api, g) }.getOrDefault(emptyList())
             // su una wiki di serie si cercano le immagini di questo gioco e si scartano quelle che ne nominano un altro
-            val own = isOwn(api, g)
-            val id = GameIdentity(titles(g), name, api)
-            val imgs = (if (own) emptyList() else runCatching { wiki(api).mapImages(id.shortNames().firstOrNull() ?: g.titolo) }.getOrDefault(emptyList()))
-                .ifEmpty { runCatching { wiki(api).mapImages() }.getOrDefault(emptyList()) }
-                .filter { own || id.about(it.title.substringBeforeLast('.')).first != GameIdentity.About.OTHER }
-            WikiMaps(api, name, maps, imgs.take(30))
+            WikiMaps(api, name, maps, runCatching { gameMapImages(api, g) }.getOrDefault(emptyList()).take(30))
         }
+    }
+
+    /** Immagini di mappa della wiki: prima quelle che nominano il gioco, mai quelle che ne nominano un altro. */
+    private fun gameMapImages(api: String, g: Game): List<MediaWiki.WikiImage> {
+        val id = GameIdentity(titles(g), wiki(api).site().name, api)
+        val named = if (isOwn(api, g)) emptyList() else runCatching { wiki(api).mapImages(id.shortNames().firstOrNull() ?: g.titolo) }.getOrDefault(emptyList())
+        val all = (named + runCatching { wiki(api).mapImages() }.getOrElse { if (named.isEmpty()) throw it else emptyList() }).distinctBy { it.title }
+        val by = all.associateBy { it.title.substringBeforeLast('.') }
+        return filter(api, g).names(by.keys.toList()).shown.mapNotNull { by[it] }
     }
 
     suspend fun siteName(api: String): String? = withContext(Dispatchers.IO) { runCatching { wiki(api).site().name }.getOrNull() }
@@ -219,8 +224,41 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         catCache[api] ?: wiki(api).categories(min = 2, pages = 6).sortedByDescending { it.second }.map { it.first }.also { catCache[api] = it }
     }
 
-    suspend fun members(api: String, category: String, cont: String?): Pair<List<MediaWiki.Member>, String?> =
-        withContext(Dispatchers.IO) { wiki(api).categoryMembers(category, cont) }
+    // ---------- filtro per gioco: lo stesso per tutte le ricerche della guida ----------
+    private val filters = ConcurrentHashMap<String, GameFilter>()
+    private suspend fun game(id: String): Game = repo.games.first().first { it.id == id }
+    private fun filter(api: String, g: Game): GameFilter = titles(g).let { t ->
+        filters.getOrPut("$api|${g.id}|$t") { GameFilter(wiki(api), t, isOwn(api, g), wiki(api).site().name) }
+    }
+
+    /** Cerca nella wiki, separando le pagine di questo gioco da quelle degli altri. Senza rete cerca tra le pagine salvate. */
+    suspend fun search(api: String, gameId: String, q: String): GameFilter.Split<MediaWiki.SearchHit> = withContext(Dispatchers.IO) {
+        val g = game(gameId)
+        runCatching { filter(api, g).search(q) }.getOrElse {
+            val l = offline.search(api, q).map { t -> MediaWiki.SearchHit(t, "salvata offline") }
+            runCatching { filter(api, g).split(l) { it.title } }.getOrDefault(GameFilter.Split(mine = l))
+        }
+    }
+
+    /** Pagine salvate sul telefono che contengono le parole scritte, senza quelle di altri giochi. */
+    suspend fun searchOffline(api: String, gameId: String, q: String, limit: Int): List<String> = withContext(Dispatchers.IO) {
+        val l = offline.search(api, q, limit * 2)
+        runCatching { filter(api, game(gameId)).split(l) { it }.shown }.getOrDefault(l).take(limit)
+    }
+
+    /** Tutte le categorie della wiki, divise per gioco. */
+    suspend fun allCategories(api: String, g: Game): GameFilter.Split<String> = withContext(Dispatchers.IO) {
+        val l = allCategories(api)
+        runCatching { filter(api, g).names(l) }.getOrDefault(GameFilter.Split(mine = l))
+    }
+
+    suspend fun members(gameId: String, api: String, category: String, cont: String?): Pair<GameFilter.Split<MediaWiki.Member>, String?> =
+        withContext(Dispatchers.IO) {
+            val (l, next) = wiki(api).categoryMembers(category, cont)
+            val f = runCatching { filter(api, game(gameId)) }.getOrNull()
+            val s = if (f == null || f.isMine(category)) GameFilter.Split(mine = l) else f.split(l, { it.isCategory }) { it.title }
+            s to next
+        }
 
     // ---------- indice della wiki (menu, riquadri ed elenchi della pagina del gioco) ----------
     private val indexCache = ConcurrentHashMap<String, WikiIndex.Home>()
@@ -243,10 +281,11 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
     }
 
     /** Le pagine di una scheda dell'indice, con le miniature. */
-    suspend fun indexMembers(gameId: String, api: String, title: String): List<MediaWiki.Member> = withContext(Dispatchers.IO) {
-        val g = repo.games.first().first { it.id == gameId }
-        val card = wikiHome(api, g).cards.firstOrNull { it.title == title } ?: return@withContext emptyList()
-        wiki(api).members(card.entries)
+    suspend fun indexMembers(gameId: String, api: String, title: String): GameFilter.Split<MediaWiki.Member> = withContext(Dispatchers.IO) {
+        val g = game(gameId)
+        val card = wikiHome(api, g).cards.firstOrNull { it.title == title } ?: return@withContext GameFilter.Split()
+        val l = wiki(api).members(card.entries)
+        if (!card.ofSeries) GameFilter.Split(mine = l) else runCatching { filter(api, g).split(l, { it.isCategory }) { it.title } }.getOrDefault(GameFilter.Split(mine = l))
     }
 
     private val summaries = LruCache<String, Triple<String, String, String?>>(60)
@@ -276,7 +315,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
     }
 
     // ---------- mappe personali ----------
-    suspend fun wikiMapImages(api: String): List<MediaWiki.WikiImage> = withContext(Dispatchers.IO) { wiki(api).mapImages() }
+    suspend fun wikiMapImages(api: String, g: Game): List<MediaWiki.WikiImage> = withContext(Dispatchers.IO) { gameMapImages(api, g) }
 
     /** Crea una mappa personale. [image] è uno screenshot della galleria oppure l'immagine della wiki da scaricare. */
     suspend fun createMap(gameId: String, name: String, fromGallery: android.net.Uri?, fromWiki: String?): PersonalMap {

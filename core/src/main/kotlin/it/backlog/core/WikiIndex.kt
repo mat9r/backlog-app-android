@@ -90,7 +90,7 @@ object WikiIndex {
         private val short = (id.shortNames().map { fold(it) }).toSet()
         private val folded = titles.map { arabic(fold(it)) }
         /** Sulla wiki di un gioco il seguito si riconosce dal numero ("Slay the Spire 2") o dalla sigla delle sue pagine ("StS2:Acts"). */
-        private fun sequel(name: String): Boolean {
+        internal fun sequel(name: String): Boolean {
             Regex("^(?!DLC|NPC|FAQ|PV[PE])([A-Z][A-Za-z]?[A-Z]?[A-Z])(\\d*):\\S").find(name)?.let { m ->
                 val (letters, n) = m.destructured
                 return folded.none { t ->

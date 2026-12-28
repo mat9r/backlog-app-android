@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import it.backlog.app.BacklogApp
+import it.backlog.core.GameFilter
 import it.backlog.core.MediaWiki
 import kotlinx.coroutines.launch
 
@@ -72,7 +73,8 @@ fun CategoryScreen(gameId: String, api: String, name: String, onBack: () -> Unit
     val fromIndex = name.startsWith(INDEX_CARD)
     val category = name.removePrefix(INDEX_CARD)
     val scope = rememberCoroutineScope()
-    var items by remember { mutableStateOf<List<MediaWiki.Member>>(emptyList()) }
+    var pages by remember { mutableStateOf(GameFilter.Split<MediaWiki.Member>()) }
+    var showOthers by remember { mutableStateOf(false) }
     var cont by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var ended by remember { mutableStateOf(false) }
@@ -85,16 +87,20 @@ fun CategoryScreen(gameId: String, api: String, name: String, onBack: () -> Unit
         if (ended) return
         loading = true
         try {
-            val (l, next) = if (fromIndex) guide.indexMembers(gameId, api, category) to null else guide.members(api, category, cont)
-            items = (items + l).distinctBy { it.title + it.isCategory }
+            val (l, next) = if (fromIndex) guide.indexMembers(gameId, api, category) to null else guide.members(gameId, api, category, cont)
+            fun List<MediaWiki.Member>.once() = distinctBy { it.title + it.isCategory }
+            pages = (pages + l).let { GameFilter.Split(it.mine.once(), it.general.once(), it.others.once()) }
             cont = next; ended = next == null; err = null
         } catch (e: Exception) { err = "La wiki non risponde: controlla la connessione." }
         loading = false
     }
     LaunchedEffect(retry) { more() }
     val inList = data.checklist.mapNotNull { it.pagina?.lowercase() }.toSet()
-    val shown = items.filter { filter.isBlank() || it.title.contains(filter.trim(), true) }
-    val pagesCount = items.count { !it.isCategory }
+    fun List<MediaWiki.Member>.pick() = filter { filter.isBlank() || it.title.contains(filter.trim(), true) }
+    val mine = pages.mine.pick(); val general = pages.general.pick(); val others = pages.others.pick()
+    // in checklist vanno le pagine del gioco; quelle comuni alla serie solo se non c'è altro
+    val forList = pages.mine.filter { !it.isCategory }.ifEmpty { pages.general.filter { !it.isCategory } }
+    val pagesCount = pages.shown.count { !it.isCategory }
 
     Scaffold(topBar = {
         Column {
@@ -111,12 +117,12 @@ fun CategoryScreen(gameId: String, api: String, name: String, onBack: () -> Unit
                     OutlinedTextField(filter, { filter = it }, placeholder = { Text("Filtra (es. un nome)") }, singleLine = true, leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("$pagesCount pagine" + if (!ended) "+" else "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        OutlinedButton({ importing = true }, enabled = pagesCount > 0) { Text("Tutto in checklist") }
+                        OutlinedButton({ importing = true }, enabled = forList.isNotEmpty()) { Text("Tutto in checklist") }
                     }
                     msg?.let { Text(it, fontSize = 13.sp, color = LocalPalette.current.done.fg) }
                 }
             }
-            items(shown, key = { (if (it.isCategory) "c:" else "p:") + it.title }) { m ->
+            fun rows(l: List<MediaWiki.Member>) = items(l, key = { (if (it.isCategory) "c:" else "p:") + it.title }) { m ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface)
                         .clickable { if (m.isCategory) onCategory(m.title) else onPage(m.title) }.padding(8.dp),
@@ -140,12 +146,20 @@ fun CategoryScreen(gameId: String, api: String, name: String, onBack: () -> Unit
                     }
                 }
             }
+            rows(mine)
+            if (mine.isNotEmpty() && general.isNotEmpty()) item { GeneralHeader() }
+            rows(general)
+            if (others.isNotEmpty()) item {
+                if (mine.isEmpty() && general.isEmpty() && ended) Text("Qui ci sono solo pagine di altri giochi.", fontSize = 13.sp)
+                OthersToggle(others.size, showOthers) { showOthers = !showOthers }
+            }
+            if (showOthers) rows(others)
             item {
                 when {
                     err != null -> Column { Text(err!!, fontSize = 13.sp); TextButton({ retry++ }) { Text("Riprova") } }
                     loading -> Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
-                    !ended -> LaunchedEffect(items.size) { more() }
-                    items.isEmpty() -> Text("Qui non c'è nessuna pagina.", fontSize = 13.sp)
+                    !ended -> LaunchedEffect(pages.all.size, cont) { more() }
+                    pages.all.isEmpty() -> Text("Qui non c'è nessuna pagina.", fontSize = 13.sp)
                 }
             }
         }
@@ -158,7 +172,7 @@ fun CategoryScreen(gameId: String, api: String, name: String, onBack: () -> Unit
             text = {
                 Text(
                     if (busy) "Leggo tutte le pagine della categoria…"
-                    else "Aggiungo alla checklist del gioco tutte le pagine di \"$category\" (raggruppate sotto questo nome). Ognuna resterà collegata alla sua pagina della wiki.",
+                    else "Aggiungo alla checklist le pagine di \"$category\" che riguardano questo gioco (raggruppate sotto questo nome). Ognuna resterà collegata alla sua pagina della wiki.",
                 )
             },
             confirmButton = {
@@ -168,7 +182,7 @@ fun CategoryScreen(gameId: String, api: String, name: String, onBack: () -> Unit
                         // si caricano anche le pagine non ancora mostrate
                         var guard = 0
                         while (!ended && guard++ < 30) more()
-                        val n = guide.addToChecklist(gameId, items.filter { !it.isCategory }.map { it.title }, category)
+                        val n = guide.addToChecklist(gameId, pages.mine.filter { !it.isCategory }.ifEmpty { pages.general.filter { !it.isCategory } }.map { it.title }, category)
                         msg = "Aggiunte $n voci alla checklist (scheda Progressi)"
                         busy = false; importing = false
                     }

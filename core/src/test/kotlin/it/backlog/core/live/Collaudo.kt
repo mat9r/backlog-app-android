@@ -7,6 +7,7 @@ import it.backlog.core.GameIdentity
 import it.backlog.core.sameNumbers
 import it.backlog.core.withSources
 import it.backlog.core.MapFinder
+import it.backlog.core.GameFilter
 import it.backlog.core.MediaWiki
 import it.backlog.core.Net
 import it.backlog.core.SourceFinder
@@ -43,7 +44,7 @@ class Collaudo {
         val ex = Executors.newFixedThreadPool(1)
         val res = games.map { t -> ex.submit(Callable { runCatching { report(net, t) }.getOrElse { "## $t\n!! ERRORE $it" } }) }.map { it.get() }
         ex.shutdown()
-        val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! QUASI", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! INDICE vuoto", "!! INDICE solo", "!! GUIDA NON", "!! NUMERO", "!! ERRORE", "!! RETE")
+        val bad = listOf("!! SENZA GIOCO", "!! SENZA WIKI", "!! SENZA ARGOMENTI", "!! SOLO SERIE", "!! QUASI", "!! SENZA WIKIPEDIA", "!! MAPPA", "!! INDICE vuoto", "!! FILTRO", "!! ERRORE ricerca", "!! INDICE solo", "!! GUIDA NON", "!! NUMERO", "!! ERRORE", "!! RETE")
         val sum = "Giochi: ${games.size}\n" + bad.joinToString("\n") { b -> "$b: ${res.count { r -> r.contains(b) }}" }
         File("build/collaudo.txt").apply { parentFile.mkdirs() }.writeText(sum + "\n\n" + res.joinToString("\n") + "\nRIFIUTI " + codes.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(30) + "\nRICHIESTE " + sites.values.sumOf { it[0] } + " " + sites.entries.sortedByDescending { it.value[1] }.take(12).map { "${it.key} n=${it.value[0]} ms=${it.value[1]}" })
         println(sum)
@@ -87,6 +88,15 @@ class Collaudo {
             appendLine("  indice ${System.currentTimeMillis() - ti} ms, ${mine.size} schede, ${mine.sumOf { it.entries.size }} voci, generali ${home.cards.size - mine.size}, intro=${home.intro.length} img=${home.image != null}: " +
                 mine.take(14).joinToString("; ") { c -> "${c.title}(${c.entries.size}) " + c.entries.take(2).joinToString("/") { it.target } })
         }
+        val tf = System.currentTimeMillis()
+        val filter = GameFilter(get(w0.api), s.titles, w0.own, w0.name)
+        for (q in listOf("boss", "weapon", "map")) {
+            val r = runCatching { filter.search(q) }.getOrElse { appendLine("!! ERRORE ricerca $q $it"); null } ?: continue
+            if (r.all.size >= 10 && r.shown.isEmpty()) appendLine("!! FILTRO nasconde tutto «$q»")
+            if (w0.own && r.others.size * 2 > r.all.size) appendLine("!! FILTRO nasconde troppo «$q»")
+            appendLine("  cerca «$q»: suoi ${r.mine.size} ${r.mine.take(6).map { it.title }} | comuni ${r.general.size} ${r.general.take(6).map { it.title }} | altri ${r.others.size} ${r.others.take(8).map { it.title }}")
+        }
+        appendLine("  ricerca ${System.currentTimeMillis() - tf} ms")
         val t2 = System.currentTimeMillis()
         for (wk in s.wikis.take(3)) {
             val maps = runCatching { MapFinder.find(get(wk.api), s.titles, wk.own) }.getOrElse { appendLine("!! ERRORE mappe ${wk.name}: $it"); emptyList() }

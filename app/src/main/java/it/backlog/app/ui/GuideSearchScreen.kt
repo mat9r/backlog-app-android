@@ -43,12 +43,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.backlog.app.BacklogApp
+import it.backlog.core.GameFilter
 import it.backlog.core.MediaWiki
 import it.backlog.core.fold
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Cerca nella guida del gioco, tutto insieme: checklist, diario, segnaposti delle mappe personali,
@@ -62,17 +61,20 @@ fun GuideSearchScreen(gameId: String, onBack: () -> Unit, onPage: (String, Strin
     val data by guide.data(gameId).collectAsState()
     val scope = rememberCoroutineScope()
     var q by remember { mutableStateOf("") }
-    var online by remember { mutableStateOf<List<MediaWiki.SearchHit>?>(null) }
+    var online by remember { mutableStateOf<GameFilter.Split<MediaWiki.SearchHit>?>(null) }
+    var saved by remember { mutableStateOf<List<String>>(emptyList()) }
+    var otherHits by remember(q) { mutableStateOf(false) }
     var onlineBusy by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val api = data.wikiApi
     val fq = fold(q)
     LaunchedEffect(q, api) {
-        online = null
+        online = null; saved = emptyList()
         if (api == null || q.trim().length < 2) return@LaunchedEffect
         delay(450); onlineBusy = true
-        online = runCatching { withContext(Dispatchers.IO) { guide.wiki(api).search(q.trim(), 15) } }.getOrNull()
+        saved = guide.searchOffline(api, gameId, q.trim(), 20)
+        online = runCatching { guide.search(api, gameId, q.trim()) }.getOrNull()
         onlineBusy = false
     }
     fun has(s: String?) = fq.length >= 2 && s != null && fold(s).contains(fq)
@@ -81,7 +83,7 @@ fun GuideSearchScreen(gameId: String, onBack: () -> Unit, onPage: (String, Strin
     val sessNotes = data.sessioni.filter { has(it.nota) }
     val markers = data.mappe.flatMap { pm -> pm.segnaposti.filter { has(it.title) || has(it.description) }.map { pm to it } }
     val pages = (data.salvate + data.recenti).distinct().filter { has(it) }
-    val offlinePages = if (api != null && fq.length >= 2) guide.offline.search(api, q.trim(), 20).filter { it !in pages } else emptyList()
+    val offlinePages = saved.filter { it !in pages }
 
     Scaffold(topBar = {
         Column {
@@ -130,12 +132,18 @@ fun GuideSearchScreen(gameId: String, onBack: () -> Unit, onPage: (String, Strin
             }
             if (api != null) {
                 val o = online
-                header("Wiki", o?.size ?: 0)
+                header("Wiki", o?.shown?.size ?: 0)
                 when {
                     onlineBusy -> item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Hint("Cerco nella wiki…") } }
                     o == null -> item { Hint("Wiki non raggiungibile: risultati solo da quello che c'è sul telefono.") }
-                    o.isEmpty() -> item { Hint("Nessun risultato nella wiki.") }
-                    else -> items(o, key = { "w" + it.title }) { h -> PageRowSimple(h.title, h.snippet) { onPage(api, h.title) } }
+                    o.all.isEmpty() -> item { Hint("Nessun risultato nella wiki.") }
+                    else -> {
+                        items(o.mine, key = { "w" + it.title }) { h -> PageRowSimple(h.title, h.snippet) { onPage(api, h.title) } }
+                        if (o.general.isNotEmpty()) item { GeneralHeader() }
+                        items(o.general, key = { "w" + it.title }) { h -> PageRowSimple(h.title, h.snippet) { onPage(api, h.title) } }
+                        if (o.others.isNotEmpty()) item { OthersToggle(o.others.size, otherHits) { otherHits = !otherHits } }
+                        if (otherHits) items(o.others, key = { "w" + it.title }) { h -> PageRowSimple(h.title, h.snippet) { onPage(api, h.title) } }
+                    }
                 }
             }
         }

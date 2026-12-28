@@ -161,13 +161,14 @@ class MediaWiki(private val net: Net, val api: String) {
     }
 
     /** Categorie di più pagine insieme: titolo chiesto -> nomi delle categorie (solo per le pagine esistenti). */
-    fun categoriesOf(titles: List<String>): Map<String, List<String>> {
+    /** [resolved], se c'è, riceve anche il titolo vero di ogni pagina (dopo i redirect). */
+    fun categoriesOf(titles: List<String>, visibleOnly: Boolean = false, resolved: MutableMap<String, String>? = null): Map<String, List<String>> {
         val out = HashMap<String, MutableList<String>>()
         for (chunk in titles.map { it.replace('_', ' ').trim() }.filter { it.isNotEmpty() && '|' !in it }.distinct().chunked(50)) {
             var cont = ""
             var n = 0
             do {
-                val o = call("action=query&redirects=1&prop=categories&cllimit=500&titles=" + NintendoEu.enc(chunk.joinToString("|")) + cont)
+                val o = call("action=query&redirects=1&prop=categories&cllimit=500${if (visibleOnly) "&clshow=!hidden" else ""}&titles=" + NintendoEu.enc(chunk.joinToString("|")) + cont)
                 val q = o["query"] as? JsonObject
                 val back = HashMap<String, MutableList<String>>()
                 for (k in listOf("normalized", "redirects")) (q?.get(k) as? JsonArray)?.forEach { e -> (e as? JsonObject)?.let { back.getOrPut(it.s("to")) { ArrayList() } += it.s("from") } }
@@ -176,7 +177,7 @@ class MediaWiki(private val net: Net, val api: String) {
                     if (p.containsKey("missing")) return@forEach
                     val cats = (p["categories"] as? JsonArray).orEmpty().mapNotNull { c -> (c as? JsonObject)?.s("title")?.substringAfter(':') }
                     val t = p.s("title"); val froms = back[t].orEmpty()
-                    for (k in listOf(t) + froms + froms.flatMap { back[it].orEmpty() }) out.getOrPut(k) { ArrayList() } += cats
+                    for (k in listOf(t) + froms + froms.flatMap { back[it].orEmpty() }) { out.getOrPut(k) { ArrayList() } += cats; resolved?.put(k, t) }
                 }
                 cont = ((o["continue"] as? JsonObject)?.get("clcontinue") as? JsonPrimitive)?.content?.let { "&clcontinue=" + NintendoEu.enc(it) }.orEmpty()
                 n++

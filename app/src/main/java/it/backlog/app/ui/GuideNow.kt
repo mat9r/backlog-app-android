@@ -1,5 +1,7 @@
 package it.backlog.app.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -107,8 +109,8 @@ internal fun NowTab(
         val page = data.recenti.firstOrNull()?.takeIf { api != null }
         item { Heading(if (map == null && page == null) "Da dove cominciare" else "Riprendi da dove eri") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionCard(Modifier.weight(1f).clickable {
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionCard(Modifier.weight(1f).fillMaxHeight().clickable {
                     when (map?.tipo) {
                         null -> go(GuideTabs.MAPS, "")
                         MappaRecente.MIA -> onPersonalMap(map.id)
@@ -122,7 +124,7 @@ internal fun NowTab(
                         Hint(if (map == null) "Trova o crea una mappa" else if (map.totale > 0) "${data.foundOn(map)} di ${map.totale} trovati" else "Ultima mappa aperta")
                     }
                 }
-                SectionCard(Modifier.weight(1f).clickable { if (page != null && api != null) onPage(api, page) else go(GuideTabs.READ, "") }) {
+                SectionCard(Modifier.weight(1f).fillMaxHeight().clickable { if (page != null && api != null) onPage(api, page) else go(GuideTabs.READ, "") }) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Box(Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { Text("📖", fontSize = 30.sp) }
                         Text(page?.substringBefore('#') ?: "Guida", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))

@@ -1,5 +1,8 @@
 package it.backlog.app.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -294,12 +297,12 @@ private const val INFO = 3
 /** Due argomenti affiancati. [detail]: mostra anche il titolo usato dalla wiki, per distinguere quelli che si somigliano. */
 @Composable
 private fun SubjectRow(row: List<WikiIndex.Card>, data: GuideData, api: String, detail: Boolean, onPage: (String, String) -> Unit, onCategory: (String, String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         row.forEach { c ->
             val one = c.single
             val topic = c.topic
             val done = data.checklist.filter { it.gruppo == if (one != null && one.category) one.target else c.title }
-            SectionCard(Modifier.weight(1f).clickable {
+            SectionCard(Modifier.weight(1f).fillMaxHeight().clickable {
                 if (one == null) onCategory(api, INDEX_CARD + c.title) else if (one.category) onCategory(api, one.target) else onPage(api, one.target)
             }) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

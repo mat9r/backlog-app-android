@@ -7,6 +7,7 @@ import it.backlog.core.GameIdentity
 import it.backlog.core.sameNumbers
 import it.backlog.core.withSources
 import it.backlog.core.MapFinder
+import it.backlog.core.MapSites
 import it.backlog.core.GameFilter
 import it.backlog.core.MediaWiki
 import it.backlog.core.Net
@@ -112,6 +113,9 @@ class Collaudo {
                 if (v.misplaced) appendLine("!! MAPPA fuori posto ${i.title} tot=${v.markers.size}")
             }
         }
+        val tm = System.currentTimeMillis()
+        val ms = runCatching { MapSites.find(net, s.titles) }.getOrElse { appendLine("!! ERRORE siti: $it"); emptyList() }
+        appendLine("  siti di mappe: ${ms.filter { it.link != null }.map { it.site + "=" + it.link!!.url.removePrefix("https://") }} | non rispondono ${ms.filter { it.status == MapSites.UNREACHABLE }.map { it.site }} | ms ${System.currentTimeMillis() - tm}")
         appendLine("  tempi: fonti ${t1 - t0} temi ${t2 - t1} mappe ${System.currentTimeMillis() - t2}")
     }
 }

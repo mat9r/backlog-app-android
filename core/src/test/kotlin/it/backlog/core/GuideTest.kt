@@ -178,6 +178,61 @@ class MapSitesTest {
         assertEquals("monster-hunter-stories-3-twisted-reflection", MapSites.bestMatch(wand, listOf("Monster Hunter Stories 3 – Twisted Reflection – Nintendo Switch 2 Edition")))
         assertEquals(null, MapSites.bestMatch(wand, listOf("Monster Hunter Wilds")))
     }
+
+    private fun site(name: String) = MapSites.SITES.first { it.name == name }
+    private fun page(name: String, html: String, vararg titles: String) = MapSites.best(MapSites.entries(site(name), html), titles.toList())?.url
+
+    /** Capitoli e giochi diversi non si confondono: aprire la mappa sbagliata è peggio di non trovarla. */
+    @Test fun chapters() {
+        fun m(title: String, vararg slugs: String) = MapSites.bestMatch(slugs.toList(), listOf(title))
+        assertEquals(null, m("Hades II", "hades"))
+        assertEquals("hades-2", m("Hades II", "hades", "hades-2"))
+        assertEquals("hades", m("Hades", "hades", "hades-2"))
+        assertEquals(null, m("Minecraft Dungeons 2", "minecraft", "minecraft-dungeons"))
+        assertEquals(null, m("The Forest", "sons-of-the-forest"))
+        assertEquals(null, m("Elden Ring", "elden-ring-nightreign"))
+        assertEquals(null, m("Final Fantasy VII", "final-fantasy-vii-rebirth", "final-fantasy-vii-remake-intergrade"))
+        assertEquals("final-fantasy-vii-rebirth", m("Final Fantasy VII Rebirth", "final-fantasy-vii", "final-fantasy-vii-rebirth"))
+        assertEquals("baldurs-gate-iii", m("Baldur's Gate 3", "baldurs-gate", "baldurs-gate-iii"))
+        assertEquals("assassin-s-creed-shadows", m("Assassin's Creed Shadows", "assassin-s-creed-shadows", "assassins-creed-mirage"))
+        assertEquals("the_witcher_3", m("The Witcher 3: Wild Hunt", "the_witcher_3"))
+        assertEquals("oblivion-remastered", m("The Elder Scrolls IV: Oblivion", "oblivion-remastered", "skyrim"))
+        assertEquals("grand-theft-auto-v", m("Grand Theft Auto V", "grand-theft-auto-v-enhanced", "grand-theft-auto-v", "grand-theft-auto-iv"))
+        assertEquals("gta-6", m("Grand Theft Auto VI", "gta-6"))
+        assertEquals("stalker-2-heart-of-chornobyl", m("S.T.A.L.K.E.R. 2: Heart of Chornobyl", "stalker-2-heart-of-chornobyl"))
+        assertEquals("pokemon-scarlet-violet", m("Pokémon Violet", "pokemon-scarlet-violet", "pokemon-legends-arceus"))
+        assertEquals("resident-evil-4-remake", m("Resident Evil 4", "resident-evil-4-remake", "resident-evil-village"))
+        assertEquals(null, m("Subnautica: Below Zero", "subnautica"))
+    }
+
+    @Test fun siteLists() {
+        assertEquals("https://mapmaster.io/games/silent-hill-f", page("Mapmaster", "<loc>https://mapmaster.io/sitemaps/games/sitemap-game-silent-hill-f.xml</loc>", "Silent Hill f"))
+        assertEquals("https://www.gamemaps.net/game/staker2", page("GameMaps", """<a href="/game/staker2" class="c"><img src="x.jpg" alt="S.T.A.L.K.E.R. 2"></a>""", "S.T.A.L.K.E.R. 2: Heart of Chornobyl"))
+        assertEquals("https://pindrop.gg/hollow-knight-silksong/map", page("PinDrop", """<a href="/hollow-knight/map">a</a><a href="/hollow-knight-silksong/map">b</a>""", "Hollow Knight: Silksong"))
+        val gp = """<a href="/elden-ring/interactive-dlc-map/z511487" class="link-abs" title="Shadow of the Erdtree: Interactive map">x</a>
+            <a href="/elden-ring/interactive-map/z9112a4" class="link-abs" title="Elden Ring: Interactive map">y</a>
+            <a href="/resident-evil-4-1/interactive-map/z310981" class="link-abs" title="Resident Evil 4 Remake: Interactive map">z</a>"""
+        assertEquals("https://www.gamepressure.com/elden-ring/interactive-map/z9112a4", page("Gamepressure", gp, "Elden Ring"))
+        assertEquals("https://www.gamepressure.com/resident-evil-4-1/interactive-map/z310981", page("Gamepressure", gp, "Resident Evil 4"))
+        assertEquals("https://diablo4.th.gl", page("TH.GL", """<li><a href="https://diablo4.th.gl" tabindex="-1">Diablo IV</a></li><li><a href="https://www.th.gl">Diablo IV</a>""", "Diablo IV"))
+        val gm = """<a href="https://game-maps.com/bg3/bg3-map">Baldur's Gate 3 - Maps</a><a href="https://game-maps.com/BL4/Borderlands-4-Maps.asp">BL4 Maps</a>
+            <a href="https://game-maps.com/hl/quests-main">Main Quests</a>"""
+        assertEquals("https://game-maps.com/bg3/bg3-map", page("Game-Maps", gm, "Baldur's Gate 3"))
+        assertEquals("https://game-maps.com/BL4/Borderlands-4-Maps.asp", page("Game-Maps", gm, "Borderlands 4"))
+        assertEquals(null, page("Game-Maps", gm, "Baldur's Gate"))
+    }
+
+    @Test fun dedicatedMaps() {
+        fun d(vararg t: String) = MapSites.dedicated(t.toList()).map { it.url.removePrefix("https://") }
+        assertEquals(listOf("www.zeldadungeon.net/tears-of-the-kingdom-interactive-map", "objmap-totk.zeldamods.org/"), d("The Legend of Zelda: Tears of the Kingdom"))
+        assertEquals(listOf("www.zeldadungeon.net/links-awakening-interactive-map"), d("The Legend of Zelda: Link's Awakening"))
+        assertEquals(listOf("www.serebii.net/pokearth/paldea/"), d("Pokémon Scarlatto"))
+        assertEquals(listOf("www.serebii.net/pokearth/lumiosecity/"), d("Leggende Pokémon: Z-A", "Pokémon Legends: Z-A"))
+        assertEquals(listOf("www.serebii.net/pokearth/kalos/"), d("Pokémon X"))
+        assertTrue(d("Pokémon Mystery Dungeon: Red Rescue Team", "Pokémon Snap").isEmpty())
+        assertEquals(1, d("Minecraft").size); assertTrue(d("Minecraft Dungeons 2", "Minecraft Legends").isEmpty())
+        assertEquals(1, d("The Elder Scrolls V: Skyrim – Anniversary Edition").size); assertTrue(d("The Elder Scrolls Online", "Hades").isEmpty())
+    }
 }
 
 class WebWikiTest {

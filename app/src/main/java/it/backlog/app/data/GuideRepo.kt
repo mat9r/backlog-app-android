@@ -348,7 +348,7 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         return f
     }
 
-    // ---------- siti di mappe (Map Genie, Wand, IGN): si apre il loro sito, non si copia niente ----------
+    // ---------- siti di mappe (elenco in MapSites): si apre il loro sito, non si copia niente ----------
     /** Esito dell'ultima ricerca sui siti di mappe, per gioco (si mostra sotto la sezione). */
     val mapSiteStatus = MutableStateFlow<Map<String, List<MapSites.Result>>>(emptyMap())
 
@@ -361,8 +361,10 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         update(g.id) { cur ->
             cur.copy(
                 // i risultati nuovi sostituiscono quelli vecchi dello stesso sito; i siti non raggiunti restano com'erano
-                mappeWeb = (found + cur.mappeWeb.filter { old -> res.none { r -> r.site == old.nome && r.status != "sito non raggiungibile" } }).distinctBy { it.nome },
+                mappeWeb = (found + cur.mappeWeb.filter { old -> res.none { r -> r.site == old.nome && r.status != MapSites.UNREACHABLE } }).distinctBy { it.nome },
                 mapGenie = found.firstOrNull { it.nome == "Map Genie" }?.url ?: cur.mapGenie,
+                // senza rete la ricerca si rifà alla prossima apertura
+                mappeVersione = if (res.count { it.status == MapSites.UNREACHABLE } * 2 < res.size) MapSites.VERSION else cur.mappeVersione,
             )
         }
         found

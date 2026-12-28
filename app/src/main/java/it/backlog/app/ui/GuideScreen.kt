@@ -68,6 +68,7 @@ import it.backlog.core.Game
 import it.backlog.core.GuideData
 import it.backlog.core.MapFinder
 import it.backlog.core.MediaWiki
+import it.backlog.core.MapSites
 import it.backlog.core.NintendoEu
 import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
@@ -481,7 +482,8 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
     var sitesBusy by remember { mutableStateOf(false) }
     // la prima volta si cercano da soli i siti di mappe
     LaunchedEffect(g.id) {
-        if (data.mappeWeb.isEmpty() && data.mapGenieMappe.isEmpty() && data.mapGenie == null) { sitesBusy = true; runCatching { guide.findMapSites(g) }; sitesBusy = false }
+        // (e di nuovo quando un aggiornamento dell'app aggiunge altri siti)
+        if (data.mappeVersione < MapSites.VERSION) { sitesBusy = true; runCatching { guide.findMapSites(g) }; sitesBusy = false }
     }
     var mgUrl by remember { mutableStateOf("") }
     var mgName by remember { mutableStateOf("") }
@@ -510,7 +512,7 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
                     scope.launch { found = runCatching { guide.searchMaps(g) }.getOrDefault(emptyList()); searchingMaps = false }
                 }, enabled = !searchingMaps) { Text(if (searchingMaps) "Cerco…" else "Cerca mappe") }
             }
-            Hint("\"Cerca mappe\" controlla le wiki del gioco su Fandom e wiki.gg (mappe con segnaposti e immagini di mappa) e i siti Map Genie, Wand e IGN Maps.")
+            Hint("\"Cerca mappe\" controlla le wiki del gioco su Fandom e wiki.gg (mappe con segnaposti e immagini di mappa) e ${MapSites.SITES.size + 1} siti di mappe.")
         }
         val bw = byWiki
         when {
@@ -557,14 +559,14 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
             }
         }
         item { HorizontalDivider(Modifier.padding(vertical = 6.dp)) }
-        // ---- siti di mappe (Map Genie, Wand, IGN Maps) e link salvati
+        // ---- siti di mappe (MapSites.SITES), mappe dedicate alla serie e link salvati
         item {
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Mappe dai siti specializzati", fontWeight = FontWeight.Bold)
-                    Hint("Map Genie, Wand, IGN Maps e qualsiasi altro sito: si aprono dentro l'app con il sito originale, quindi restano il tuo account e i progressi salvati lì.")
+                    Hint("Map Genie, Wand, IGN Maps, Mapmaster, GameMaps, Fextralife e altri, più le mappe dedicate alla serie quando esistono: si aprono dentro l'app con il sito originale, quindi restano il tuo account e i progressi salvati lì.")
                     val links = webMapLinks(data)
-                    if (links.isEmpty()) Hint(if (sitesBusy) "Cerco il gioco su Map Genie, Wand e IGN…" else "Nessuna pagina trovata finora.")
+                    if (links.isEmpty()) Hint(if (sitesBusy) "Cerco il gioco su ${MapSites.SITES.size + 1} siti di mappe…" else "Nessuna pagina trovata finora.")
                     links.forEach { l ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { uri.openUri(l.url) }.padding(vertical = 4.dp)) {
@@ -582,14 +584,18 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
                     }
                     val status by guide.mapSiteStatus.collectAsState()
                     status[g.id]?.let { rs ->
-                        Text(rs.joinToString(" · ") { r -> "${r.site}: ${r.status}" }, fontSize = 12.sp,
-                            color = if (rs.any { it.status == "sito non raggiungibile" }) LocalPalette.current.danger else MaterialTheme.colorScheme.onSurfaceVariant)
+                        val missing = rs.filter { it.link == null && it.status != MapSites.UNREACHABLE }.joinToString { it.site }
+                        val silent = rs.filter { it.status == MapSites.UNREACHABLE }.joinToString { it.site }
+                        if (missing.isNotEmpty()) Text("Non hanno questo gioco: $missing", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (silent.isNotEmpty()) Text("Non hanno risposto (riprova più tardi): $silent", fontSize = 12.sp, color = LocalPalette.current.danger)
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton({ sitesBusy = true; scope.launch { guide.findMapSites(g); sitesBusy = false } }, enabled = !sitesBusy) {
                             Text(if (sitesBusy) "Cerco…" else "Cerca sui siti di mappe")
                         }
                         OutlinedButton({ uri.openUri("https://www.google.com/search?q=" + NintendoEu.enc("${data.titoloEn ?: g.titolo} interactive map")) }) { Text("Cerca sul web") }
+                        // Gamer Guides ha molte mappe ma non permette all'app di controllare quali: si cerca con Google
+                        OutlinedButton({ uri.openUri("https://www.google.com/search?q=" + NintendoEu.enc("site:gamerguides.com ${data.titoloEn ?: g.titolo} maps")) }) { Text("Cerca su Gamer Guides") }
                     }
                     TextButton({ mgAsk = !mgAsk }) { Text(if (mgAsk) "Chiudi" else "+ Salva il link di una mappa") }
                     if (mgAsk) {

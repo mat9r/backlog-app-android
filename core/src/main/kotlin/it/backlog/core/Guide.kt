@@ -34,6 +34,8 @@ data class GuideData(
     val mapGenieMappe: List<SavedLink> = emptyList(),
     /** pagine del gioco trovate sui siti di mappe (Map Genie, Wand, IGN Maps) */
     val mappeWeb: List<SavedLink> = emptyList(),
+    /** versione dell'elenco dei siti di mappe con cui è stata fatta l'ultima ricerca (MapSites.VERSION) */
+    val mappeVersione: Int = 0,
     /** titolo inglese (da Wikidata): i siti di mappe usano quello */
     val titoloEn: String? = null,
     /** wiki che si aprono nel browser interno (Fextralife, Game8, IGN, wiki con blocchi…) */

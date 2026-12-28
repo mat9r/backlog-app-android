@@ -384,8 +384,8 @@ private fun GamePageCard(h: WikiIndex.Home, onOpen: (String) -> Unit) {
 /** Sulle wiki di serie: da qui in poi pagine che la wiki non assegna a un gioco preciso. */
 @Composable
 internal fun GeneralHeader() = Column(Modifier.padding(top = 8.dp)) {
-    Text("Comuni alla serie", fontWeight = FontWeight.SemiBold)
-    Hint("Per queste pagine la wiki non dice di quale gioco parlano.")
+    Text("Senza un gioco indicato", fontWeight = FontWeight.SemiBold)
+    Hint("La wiki non dice di quale gioco parlano: spesso valgono per tutta la serie.")
 }
 
 @Composable

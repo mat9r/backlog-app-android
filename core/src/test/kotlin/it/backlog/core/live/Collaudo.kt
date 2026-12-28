@@ -95,6 +95,8 @@ class Collaudo {
             if (r.all.size >= 10 && r.shown.isEmpty()) appendLine("!! FILTRO nasconde tutto «$q»")
             if (w0.own && r.others.size * 2 > r.all.size) appendLine("!! FILTRO nasconde troppo «$q»")
             appendLine("  cerca «$q»: suoi ${r.mine.size} ${r.mine.take(6).map { it.title }} | comuni ${r.general.size} ${r.general.take(6).map { it.title }} | altri ${r.others.size} ${r.others.take(8).map { it.title }}")
+            val odd = r.general.map { it.title }.filter { ':' in it || '(' in it || " - " in it || '/' in it }.take(4)
+            if (odd.isNotEmpty()) runCatching { get(w0.api).categoriesOf(odd, true) }.getOrNull()?.let { c -> appendLine("    comuni dubbi: " + odd.joinToString("; ") { "$it <${c[it].orEmpty().take(6).joinToString()}>" }) }
         }
         appendLine("  ricerca ${System.currentTimeMillis() - tf} ms")
         val t2 = System.currentTimeMillis()

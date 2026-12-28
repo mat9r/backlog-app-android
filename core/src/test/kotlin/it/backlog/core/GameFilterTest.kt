@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 /** Pagine e categorie vere, prese dalle wiki: ogni caso era un risultato del gioco sbagliato. */
 class GameFilterTest {
     /** Wiki finta: pagina -> categorie; "A>B" è un redirect. */
-    private fun wiki(pages: Map<String, List<String>>, hits: List<String> = emptyList(), asked: MutableList<String> = ArrayList()): MediaWiki {
+    private fun wiki(pages: Map<String, List<String>>, hits: List<String> = emptyList(), asked: MutableList<String> = ArrayList(), html: String = ""): MediaWiki {
         val redirects = pages.keys.filter { '>' in it }.associate { it.substringBefore('>') to it.substringAfter('>') }
         val real = pages.mapKeys { it.key.substringAfter('>') }
         fun q(s: String) = "\"" + s.replace("\"", "\\\"") + "\""
@@ -21,6 +21,10 @@ class GameFilterTest {
             val body = if (u.queryParameter("list") == "search") {
                 asked += u.queryParameter("srsearch").orEmpty()
                 "{\"query\":{\"search\":[" + hits.joinToString(",") { "{\"title\":${q(it)},\"snippet\":\"\"}" } + "]}}"
+            } else if (u.queryParameter("action") == "parse") {
+                "{\"parse\":{\"title\":${q(u.queryParameter("page").orEmpty())},\"text\":${q(html)},\"sections\":[]}}"
+            } else if (u.queryParameter("meta") != null) {
+                "{\"query\":{\"general\":{\"sitename\":\"X Wiki\",\"mainpage\":\"Main\",\"base\":\"https://x.fandom.com/wiki/Main\",\"server\":\"https://x.fandom.com\",\"articlepath\":\"/wiki/$1\",\"lang\":\"en\"}}}"
             } else {
                 val t = u.queryParameter("titles").orEmpty().split("|")
                 "{\"query\":{\"redirects\":[" + t.filter { it in redirects }.joinToString(",") { "{\"from\":${q(it)},\"to\":${q(redirects.getValue(it))}}" } + "],\"pages\":[" +
@@ -97,6 +101,54 @@ class GameFilterTest {
         )
         // "Game mechanics": la pagina "Game" porta al gioco, ma non vuol dire niente
         check("Terraria", "Terraria Wiki", true, mapOf("Game>Terraria" to listOf("Games"), "Music" to listOf("Game mechanics", "3DS content")), listOf("Music"), emptyList(), emptyList())
+    }
+
+    @Test fun nomeDellaWikiEVersioniDoppie() = check(
+        "Pokémon Scarlet", "Bulbapedia, the community-driven Pokémon encyclopedia", false,
+        mapOf(
+            "Pokémon Scarlet>Pokémon Scarlet and Violet" to listOf("Games"), "Scarlet and Violet>Pokémon Scarlet and Violet" to listOf("Games"),
+            "Pokémon: Paldean Winds" to listOf("Animated series"), "Sword and Shield>Pokémon Sword and Shield" to listOf("Games"),
+            "Nemona" to listOf("Characters", "Pokémon: Paldean Winds characters", "Scarlet and Violet characters"), "Mesagoza" to listOf("Cities", "Scarlet and Violet locations"),
+            "Gym" to listOf("Terminology"), "Potion (Base Set 94)" to listOf("Scarlet & Violet cards"), "Wyndon" to listOf("Cities", "Sword and Shield locations"),
+        ),
+        listOf("Nemona", "Mesagoza"), listOf("Gym", "Potion (Base Set 94)"), listOf("Wyndon"),
+    )
+
+    @Test fun titoloDavantiESigle() {
+        check("Ys VIII: Lacrimosa of Dana", "Ys Wiki", false,
+            mapOf("Ys IX: Monstrum Nox" to listOf("Games"), "Ys SEVEN" to listOf("Games"), "Laxia" to listOf("Characters")),
+            listOf("Ys VIII: Lacrimosa of Dana/Areas"), listOf("Laxia"), listOf("Ys IX: Monstrum Nox/Areas", "Ys SEVEN/Enemies & Bosses"))
+        check("Ghost of Tsushima", "Ghost of Tsushima Wiki", false,
+            mapOf("Ghost of Yōtei" to listOf("Games")), emptyList(), listOf("Combat"), listOf("Ghost of Yōtei: Most Wanted", "Gear in Ghost of Yōtei: Legends"))
+        check("Grand Theft Auto V", "GTA Wiki", false,
+            mapOf("GTA San Andreas>Grand Theft Auto: San Andreas" to listOf("Games"), "Weapon Workshop" to listOf("Features")),
+            listOf("Weapons in GTA V"), listOf("Weapon Workshop"), listOf("Weapon Stats in GTA San Andreas"))
+        // la pagina "Oblivion" è un luogo: che sia anche un gioco lo dice "Weapons (Skyrim)"
+        check("The Elder Scrolls V: Skyrim", "The Elder Scrolls Wiki", false,
+            mapOf("Oblivion" to listOf("Realms"), "Weapon Rack" to listOf("Furniture"), "Iron Mace" to listOf("Skyrim: Weapons", "Oblivion: Weapons"), "Umbra Sword" to listOf("Oblivion: Weapons", "Skyrim: Weapons".reversed())),
+            listOf("Weapons (Skyrim)", "Iron Mace"), listOf("Weapon Rack"), listOf("Weapons (Oblivion)", "Umbra Sword"))
+    }
+
+    @Test fun siglaDiUnAltroGioco() = check(
+        "Monster Hunter Wilds", "Monster Hunter Wiki", false,
+        mapOf("MHW>Monster Hunter: World" to listOf("Games"), "MHWilds>Monster Hunter Wilds" to listOf("Games"), "Rey Dau" to listOf("MHWilds Monsters"), "Behemoth" to listOf("MHW Monsters")),
+        listOf("MHWilds: Weapons", "Rey Dau"), emptyList(), listOf("MHW: Weapons", "Behemoth"),
+    )
+
+    @Test fun trilogiaNonRaccolta() {
+        // "It is the second main entry in the Xenoblade Chronicles trilogy": non contiene gli altri due
+        val pages = listOf("Xenoblade Chronicles", "Xenoblade Chronicles 2", "Xenoblade Chronicles 3").associateWith { listOf("Games") } + mapOf("Zanza" to listOf("Xenoblade Chronicles 3 bosses"))
+        val w = wiki(pages, html = "<div><p>Xenoblade Chronicles 2 is a game. It is the second main entry in the <a href=\"/wiki/Xenoblade_Chronicles\">Xenoblade Chronicles</a> trilogy, before <a href=\"/wiki/Xenoblade_Chronicles_3\">Xenoblade Chronicles 3</a>.</p></div>")
+        assertEquals(listOf("Zanza"), GameFilter(w, listOf("Xenoblade Chronicles 2"), false, "Xenoblade Wiki").split(listOf("Zanza")) { it }.others)
+    }
+
+    @Test fun raccolte() {
+        val games = listOf("Mass Effect", "Mass Effect 2", "Mass Effect 3", "Mass Effect: Andromeda", "Mass Effect Legendary Edition").associateWith { listOf("Games") }
+        val pages = games + mapOf("BioWare" to listOf("Companies"), "Geth" to listOf("Races"), "Saren" to listOf("Mass Effect characters"), "Harbinger" to listOf("Mass Effect 2 enemies"), "Archon" to listOf("Mass Effect: Andromeda characters"), "Marauder" to listOf("Mass Effect 3 enemies"))
+        fun a(t: String) = "<a href=\"/wiki/${t.replace(' ', '_')}\" title=\"$t\">$t</a>"
+        val w = wiki(pages, html = "<div class=\"mw-parser-output\"><p>Mass Effect Legendary Edition is a compilation of the video games ${a("Mass Effect")}, ${a("Mass Effect 2")} and ${a("Mass Effect 3")}, made by ${a("BioWare")}.</p></div>")
+        val r = GameFilter(w, listOf("Mass Effect Legendary Edition"), false, "Mass Effect Wiki").split(listOf("Geth", "Saren", "Harbinger", "Archon", "Marauder")) { it }
+        assertEquals(listOf("Saren", "Harbinger", "Marauder"), r.mine); assertEquals(listOf("Geth"), r.general); assertEquals(listOf("Archon"), r.others)
     }
 
     @Test fun ricercaConIlNomeDelGioco() {

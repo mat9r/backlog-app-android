@@ -185,6 +185,9 @@ object MapSites {
     }
 
     private const val MIN = 0.74
+    /** sotto questo numero di giochi la pagina letta non è l'elenco */
+    private const val MIN_LIST = 10
+    private const val RETRY_MS = 4000L
 
     fun bestMatch(slugs: Collection<String>, titles: List<String>): String? = best(slugs.map { Entry(listOf(it), it) }, titles)?.url
 
@@ -236,9 +239,12 @@ object MapSites {
 
     private fun search(rd: Reader, site: Site, titles: List<String>): Result {
         val saved = cache[site.name]?.takeIf { System.currentTimeMillis() - it.first < 6 * 3_600_000 }?.second
-        val idx = if (saved == null) rd.get(site.index) else null
-        val list = saved ?: if (idx?.first == 200) entries(site, idx.second) else emptyList()
-        if (list.size >= 10) {
+        fun read(r: Triple<Int, String, String>?) = if (r?.first == 200) entries(site, r.second) else emptyList()
+        var idx = if (saved == null) rd.get(site.index) else null
+        var list = saved ?: read(idx)
+        // al primo contatto Map Genie e IGN possono rispondere senza l'elenco: si richiede una volta sola, poi si lascia stare
+        if (idx != null && list.size < MIN_LIST) { Thread.sleep(RETRY_MS); idx = rd.get(site.index) ?: idx; list = read(idx) }
+        if (list.size >= MIN_LIST) {
             if (saved == null) cache[site.name] = System.currentTimeMillis() to list
             val m = best(list, titles) ?: return Result(site.name, null, "non ha questo gioco")
             return Result(site.name, SavedLink(site.name, m.url), FOUND)

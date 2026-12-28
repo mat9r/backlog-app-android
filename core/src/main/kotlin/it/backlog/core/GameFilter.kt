@@ -53,7 +53,10 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
             // il titolo vero deve contenere quello chiesto: se il gioco non ha una pagina il rinvio porta alla serie
             val also = titles.mapNotNull { t -> real[t]?.takeIf { fold(it) !in folded && GameIdentity.tokens(it).containsAll(GameIdentity.tokens(t)) } }.distinct()
             val page = titles.firstNotNullOfOrNull { real[it] }
-            alias = Alias(also, page?.let(::partsOf).orEmpty(), name, w.api)
+            val parts = page?.let(::partsOf).orEmpty()
+            // con "Mass Effect 2" c'è anche il primo, che si chiama come la serie
+            val first = parts.mapNotNull { GameIdentity.seriesName(it) }.filter { b -> bundle && titles.any { fold(it).startsWith(fold(b) + " ") } }
+            alias = Alias(also, (parts + first).distinctBy(::fold), name, w.api)
             ready = true
         }
     }
@@ -210,8 +213,9 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
         val inTitles = items.filter { !category(it) }.flatMap { acronyms(name(it), false) }.filter { it.length >= 3 && it.take(2) == initials }
         val acr = (catNames.flatMap { c -> acronyms(c, true).distinct() } + inTitles).groupingBy { it }.eachCount()
             .filter { (a, n) -> n >= 2 || a.length >= 3 && a.any(Char::isDigit) || a.take(2) == initials }.keys.filter { !ours(it) }.toSet()
+        val twins = if (own) emptySet() else twins(catNames + items.map(name)).let { t -> if (t.isEmpty()) t else t - runCatching { expansions(t) }.getOrDefault(emptySet()) }
+        // le espansioni appena riconosciute valgono già qui
         val verdict = catNames.associateWith { about(it, true, acr) }
-        val twins = if (own) emptySet() else twins(catNames + items.map(name))
         fun twin(n: String) = if (forms(n).any { fold(it.second) in twins }) GameIdentity.About.OTHER else GameIdentity.About.NONE
         val by = items.groupBy { x ->
             val n = name(x)
@@ -253,6 +257,24 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
         val rest = f.filter { mine(it.second) }.map { it.first }.toSet()
         return f.filter { it.first in rest && !mine(it.second) }.map { fold(it.second) }.filter { y -> known[y] != GameIdentity.About.THIS && listOf(y, y + "s", y + "es").none { it in plain } }.toSet()
     }
+
+    /** "Weapons (Dragonborn)" accanto a "Weapons (Skyrim)": se la wiki ha "The Elder Scrolls V: Dragonborn" è un'espansione, non un altro gioco. */
+    private fun expansions(names: Set<String>): Set<String> {
+        val ask = names.filter { asked.add(it) }.take(24)
+        val forms = ask.flatMap { y ->
+            val n = y.split(" ").joinToString(" ") { w -> w.replaceFirstChar(Char::uppercase) }
+            titles.take(2).flatMap { t -> listOf("$t: $n", "$t – $n", "$t - $n", t.substringBefore(": ") + ": $n") }.distinct().map { it to y }
+        }.filter { (f, _) -> fold(f) !in folded }
+        forms.chunked(50).parallel(3) { l ->
+            val real = HashMap<String, String>()
+            w.categoriesOf(l.map { it.first }, true, real)
+            // solo se il nome davanti ha un numero o è il titolo intero: "The Legend of Zelda: X" può essere un altro gioco
+            l.forEach { (f, y) -> if (real.containsKey(f) && titles.any { t -> fold(f).startsWith(fold(t) + " ") || t.substringBefore(": ").let { h -> h != t && GameIdentity.seriesName(h) != null && sameNumbers(h, f) } }) known[y] = GameIdentity.About.THIS }
+            l.size
+        }
+        return names.filter { known[it] == GameIdentity.About.THIS }.toSet()
+    }
+    private val asked: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Nomi da giudicare così come sono: categorie, immagini. */
     fun names(l: List<String>): Split<String> { prepare(); return split(l, emptyMap(), { true }) { it } }

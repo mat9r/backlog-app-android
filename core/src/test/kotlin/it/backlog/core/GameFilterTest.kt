@@ -125,8 +125,8 @@ class GameFilterTest {
             listOf("Weapons in GTA V"), listOf("Weapon Workshop"), listOf("Weapon Stats in GTA San Andreas"))
         // la pagina "Oblivion" è un luogo: che sia anche un gioco lo dice "Weapons (Skyrim)"
         check("The Elder Scrolls V: Skyrim", "The Elder Scrolls Wiki", false,
-            mapOf("Oblivion" to listOf("Realms"), "Weapon Rack" to listOf("Furniture"), "Iron Mace" to listOf("Skyrim: Weapons", "Oblivion: Weapons"), "Umbra Sword" to listOf("Oblivion: Weapons", "Skyrim: Weapons".reversed())),
-            listOf("Weapons (Skyrim)", "Iron Mace"), listOf("Weapon Rack"), listOf("Weapons (Oblivion)", "Umbra Sword"))
+            mapOf("Oblivion" to listOf("Realms"), "The Elder Scrolls V: Dragonborn" to listOf("Add-ons"), "Stalhrim Bow" to listOf("Dragonborn: Weapons"), "Weapon Rack" to listOf("Furniture"), "Iron Mace" to listOf("Skyrim: Weapons", "Oblivion: Weapons"), "Umbra Sword" to listOf("Oblivion: Weapons", "Skyrim: Weapons".reversed())),
+            listOf("Weapons (Skyrim)", "Iron Mace", "Weapons (Dragonborn)", "Stalhrim Bow"), listOf("Weapon Rack"), listOf("Weapons (Oblivion)", "Umbra Sword"))
     }
 
     @Test fun siglaDiUnAltroGioco() = check(
@@ -162,7 +162,7 @@ class GameFilterTest {
         val games = listOf("Mass Effect", "Mass Effect 2", "Mass Effect 3", "Mass Effect: Andromeda", "Mass Effect Legendary Edition").associateWith { listOf("Games") }
         val pages = games + mapOf("BioWare" to listOf("Companies"), "Geth" to listOf("Races"), "Saren" to listOf("Mass Effect characters"), "Harbinger" to listOf("Mass Effect 2 enemies"), "Archon" to listOf("Mass Effect: Andromeda characters"), "Marauder" to listOf("Mass Effect 3 enemies"))
         fun a(t: String) = "<a href=\"/wiki/${t.replace(' ', '_')}\" title=\"$t\">$t</a>"
-        val w = wiki(pages, html = "<div class=\"mw-parser-output\"><p>Mass Effect Legendary Edition is a compilation of the video games ${a("Mass Effect")}, ${a("Mass Effect 2")} and ${a("Mass Effect 3")}, made by ${a("BioWare")}.</p></div>")
+        val w = wiki(pages, html = "<div class=\"mw-parser-output\"><p>Mass Effect Legendary Edition is a compilation of the video games ${a("Mass Effect 2")} and ${a("Mass Effect 3")}, made by ${a("BioWare")}.</p></div>")
         val r = GameFilter(w, listOf("Mass Effect Legendary Edition"), false, "Mass Effect Wiki").split(listOf("Geth", "Saren", "Harbinger", "Archon", "Marauder")) { it }
         assertEquals(listOf("Saren", "Harbinger", "Marauder"), r.mine); assertEquals(listOf("Geth"), r.general); assertEquals(listOf("Archon"), r.others)
     }

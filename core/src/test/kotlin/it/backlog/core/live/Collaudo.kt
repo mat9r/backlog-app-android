@@ -25,16 +25,20 @@ import kotlin.test.Test
  * rapporto (core/build/collaudo.txt). Gira solo con COLLAUDO=1, su GitHub, dove la rete è aperta.
  */
 class Collaudo {
+    /** risposte dei siti di mappe per il gioco in corso: codice, protocollo, dimensione */
+    private val mapNet = java.util.Collections.synchronizedList(mutableListOf<String>())
+
     @Test fun tutti() {
         if (System.getenv("COLLAUDO") != "1") return
         val codes = ConcurrentHashMap<String, Int>()
         val sites = ConcurrentHashMap<String, LongArray>()
+        mapNet.clear()
         // conta le risposte rifiutate per sito: spiega i risultati mancanti
         val net = Net(Net.defaultClient().newBuilder().addInterceptor { c ->
             val q = c.request()
             val t = System.nanoTime()
             System.getenv("REGISTRO")?.let { f -> synchronized(codes) { File(f).appendText("${System.currentTimeMillis() % 1000000} > ${q.url.host} ${q.url.query.orEmpty().take(140)}\n") } }
-            try { c.proceed(q).also { r -> sites.merge(q.url.host, longArrayOf(1, (System.nanoTime() - t) / 1000000)) { a, b -> longArrayOf(a[0] + b[0], a[1] + b[1]) }; if (r.code >= 400) codes.merge("${q.url.host} ${r.code}", 1, Int::plus) } }
+            try { c.proceed(q).also { r -> if (MapSites.SITES.any { q.url.host in it.index }) mapNet += "${q.url.host.removePrefix("www.")}${q.url.encodedPath} ${r.code} ${r.protocol} ${r.peekBody(3_000_000).bytes().size}b ${r.header("server")} ${(System.nanoTime() - t) / 1000000}ms"; sites.merge(q.url.host, longArrayOf(1, (System.nanoTime() - t) / 1000000)) { a, b -> longArrayOf(a[0] + b[0], a[1] + b[1]) }; if (r.code >= 400) codes.merge("${q.url.host} ${r.code}", 1, Int::plus) } }
             catch (e: java.io.IOException) { codes.merge("${q.url.host} ${e.javaClass.simpleName}", 1, Int::plus); throw e }
         }.build())
         val shard = System.getenv("PARTE")?.toIntOrNull() ?: 0
@@ -115,6 +119,7 @@ class Collaudo {
         }
         val tm = System.currentTimeMillis()
         val ms = runCatching { MapSites.find(net, s.titles) }.getOrElse { appendLine("!! ERRORE siti: $it"); emptyList() }
+        appendLine("  rete siti: ${synchronized(mapNet) { mapNet.toList().also { mapNet.clear() } }}")
         appendLine("  siti di mappe: ${ms.filter { it.link != null }.map { it.site + "=" + it.link!!.url.removePrefix("https://") }} | non rispondono ${ms.filter { it.status == MapSites.UNREACHABLE }.map { it.site }} | ms ${System.currentTimeMillis() - tm}")
         appendLine("  tempi: fonti ${t1 - t0} temi ${t2 - t1} mappe ${System.currentTimeMillis() - t2}")
     }

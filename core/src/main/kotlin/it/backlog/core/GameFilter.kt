@@ -58,11 +58,14 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
         }
     }
 
+    /** Il titolo stesso dice che è una raccolta. */
+    private val bundle = this.titles.any { BUNDLE.containsMatchIn(it) }
+
     /** "… is a compilation of Mass Effect, Mass Effect 2 and Mass Effect 3": le pagine di quei giochi sono anche di questo. */
     private fun partsOf(page: String): List<String> {
         val paras = w.page(page).blocks.filterIsInstance<Block.Para>().take(12)
-        val i = paras.indexOfFirst { COMPILATION.containsMatchIn(it.rich.text) }.takeIf { it >= 0 } ?: return emptyList()
-        val links = paras.drop(i).take(2).flatMap { p -> p.rich.spans.filter { it.kind == Rich.Kind.WIKI_LINK }.mapNotNull { it.target } }
+        val i = paras.indexOfFirst { COMPILATION.containsMatchIn(it.rich.text) }.takeIf { it >= 0 } ?: if (bundle) 0 else return emptyList()
+        val links = paras.drop(i).take(if (bundle) 5 else 2).flatMap { p -> p.rich.spans.filter { it.kind == Rich.Kind.WIKI_LINK }.mapNotNull { it.target } }
             .map { it.substringBefore('#').replace('_', ' ').trim() }.filter { it.isNotEmpty() && fold(it) !in folded }.distinct().take(50)
         if (links.isEmpty()) return emptyList()
         val real = HashMap<String, String>()
@@ -92,7 +95,9 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
         val longer = (titles + alias.precise).any { t.startsWith(fold(it) + " ") && sameNumbers(it, title) }
         // "Xenoblade Chronicles 2: Torna", "Monster Hunter Rise: Sunbreak" sono espansioni; "Elden Ring Nightreign" un altro gioco
         if (longer && (cats.any { fold(it) in folded || fold(it) in alias.names } || !own && game)) return GameIdentity.About.THIS
-        return if (game || longer && cats.any { fold(it) == t }) GameIdentity.About.OTHER else GameIdentity.About.NONE
+        // "World of Final Fantasy", nella categoria "World of Final Fantasy": ha il nome della serie e una categoria tutta sua
+        val named = !own && franchise.size >= 2 && GameIdentity.tokens(title).let { it.size > franchise.size && it.containsAll(franchise) } && !SAGA.containsMatchIn(title)
+        return if (game || (longer || named) && cats.any { fold(it) == t }) GameIdentity.About.OTHER else GameIdentity.About.NONE
     }
 
     /** Pezzi di un nome che potrebbero essere il titolo di un gioco. */
@@ -119,6 +124,12 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
         return (listOfNotNull(lead) + PAREN.findAll(name).map { it.groupValues[1].trim() }).filter(GuideTopics::looksAcronym)
     }
 
+    /** La sigla è di questo gioco? Il numero può essere romano: "KHIII" = "KH3". */
+    private fun ours(a: String): Boolean = GuideTopics.acronymMatches(a, titles) ||
+        Regex("^([A-Z]{2,}?)(I{2,3}|IV|VI{0,3}|IX|XI{0,3}|XIV|XVI?)$").find(a)?.destructured?.let { (h, n) ->
+            GuideTopics.acronymMatches(h + GameIdentity.tokens(n).firstOrNull().orEmpty(), titles)
+        } == true
+
     /** Controlla sulla wiki, tutti insieme, i nomi che potrebbero essere giochi. */
     private fun learn(names: List<Pair<String, Boolean>>) {
         val count = LinkedHashMap<String, Int>()
@@ -128,9 +139,28 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
             for (a in acronyms(n, cat)) count.merge(a, 1, Int::plus)
         }
         val ask = count.entries.filter { !known.containsKey(fold(it.key)) }.sortedByDescending { it.value }.map { it.key }.distinctBy { fold(it) }.take(200)
+        lookUp(ask)
+        // "Shadow the Hedgehog bosses": la pagina con quel nome è un personaggio, il gioco è "Shadow the Hedgehog (game)"
+        if (!own) {
+            val games = ConcurrentHashMap.newKeySet<String>()
+            val again = ask.filter { known[fold(it)] == GameIdentity.About.NONE && fold(it) in pages && '(' !in it && !GuideTopics.looksAcronym(it) }.take(75)
+            again.flatMap { n -> listOf("$n (game)" to n, "$n (video game)" to n) }.chunked(50).parallel(3) { l ->
+                val c = w.categoriesOf(l.map { it.first }, true)
+                l.forEach { (asked, n) -> if (c[asked].orEmpty().any { GAME_PAGE.containsMatchIn(it) }) games += n }
+                l.size
+            }
+            games.forEach { n -> if (fold(n) !in roots && !mine(n)) known[fold(n)] = GameIdentity.About.OTHER }
+        }
+    }
+
+    /** Nomi che sulla wiki sono una pagina. */
+    private val pages: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun lookUp(ask: List<String>) {
         ask.chunked(50).parallel(4) { l ->
             val real = HashMap<String, String>()
-            val c = w.categoriesOf(l, true, real)
+            val c = runCatching { w.categoriesOf(l, true, real) }.getOrElse { Thread.sleep(1200); real.clear(); w.categoriesOf(l, true, real) }
+            real.keys.forEach { pages += fold(it) }
             l.forEach { n -> known[fold(n)] = real[n]?.let { t ->
                 judge(n, t, c[n].orEmpty()).let { if (it == GameIdentity.About.OTHER && !own && isThis(t)) GameIdentity.About.THIS else it }
             } ?: GameIdentity.About.NONE }
@@ -144,7 +174,7 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
         if (own) { if (scope.sequel(name)) return GameIdentity.About.OTHER } else {
             if (acronyms(name, category).any { known[fold(it)] == GameIdentity.About.OTHER }) return GameIdentity.About.OTHER
             if (alias.ids.isNotEmpty() && MEDIA.containsMatchIn(name)) return GameIdentity.About.NONE
-            if (isThis(name)) return GameIdentity.About.THIS
+            if (isThis(name) || acronyms(name, category).any(::ours)) return GameIdentity.About.THIS
         }
         // dal pezzo più lungo al più corto: "Elden Ring Nightreign" prima di "Elden Ring"
         for ((q, sure) in qualifiers(name, category)) {
@@ -177,8 +207,9 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
         val allCats = cats.values.flatten().distinct()
         val catNames = (allCats + items.filter(category).map(name)).distinct()
         runCatching { learn(items.map { name(it) to category(it) } + allCats.map { it to true }) }
-        val acr = catNames.flatMap { c -> acronyms(c, true).distinct() }.groupingBy { it }.eachCount()
-            .filter { (a, n) -> n >= 2 || a.length >= 3 && a.any(Char::isDigit) || a.take(2) == initials }.keys.filter { !GuideTopics.acronymMatches(it, titles) }.toSet()
+        val inTitles = items.filter { !category(it) }.flatMap { acronyms(name(it), false) }.filter { it.length >= 3 && it.take(2) == initials }
+        val acr = (catNames.flatMap { c -> acronyms(c, true).distinct() } + inTitles).groupingBy { it }.eachCount()
+            .filter { (a, n) -> n >= 2 || a.length >= 3 && a.any(Char::isDigit) || a.take(2) == initials }.keys.filter { !ours(it) }.toSet()
         val verdict = catNames.associateWith { about(it, true, acr) }
         val twins = if (own) emptySet() else twins(catNames + items.map(name))
         fun twin(n: String) = if (forms(n).any { fold(it.second) in twins }) GameIdentity.About.OTHER else GameIdentity.About.NONE
@@ -205,6 +236,8 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
             val out = g(GameIdentity.About.OTHER); val skip = out.map(name).toSet()
             return Split(items.filter { name(it) !in skip }, emptyList(), out)
         }
+        // una raccolta di cui non si sa cosa contiene: meglio mostrare tutto che nascondere i suoi giochi
+        if (bundle && alias.parts.isEmpty()) g(GameIdentity.About.THIS).let { m -> return Split(m, items - m.toSet(), emptyList()) }
         return Split(g(GameIdentity.About.THIS), g(GameIdentity.About.NONE), g(GameIdentity.About.OTHER))
     }
 
@@ -252,6 +285,8 @@ class GameFilter(private val w: MediaWiki, titles: List<String>, private val own
         private val MEDIA = Regex("(?i)\\b(TCG|cards|manga|anime|volume)\\b")
         private val ROMAN = Regex("[IVX]+")
         private val COMPILATION = Regex("(?i)\\b(is|was|are) (an? |the )?([^.]{0,90}\\b)?(compilations?|collections? (of|that|which|containing|featuring|for)|(video )?game collection|bundle of|(trilogy|anthology) (of|that|containing)|remasters? of|remastered (version|collection|edition|compilation)s? of)\\b")
+        private val SAGA = Regex("(?i)\\b(series|franchise|universe|wiki)\\b")
+        private val BUNDLE = Regex("(?i)\\b(compilation|collection|trilogy|anthology|legendary edition|all-stars|raccolta|collezione|trilogia|antologia)\\b")
         private val LANG = Regex("/[a-z]{2}(-[a-z]{2,4})?$")
         private val SERVICE = Regex("(?i)\\b(articles?|pages?|stubs?|verif\\w*|images?|files?|needed|needs?|spoilers?|content|history)\\b")
         private val GENERATION = Regex("(?i)generations?( .{1,5})?")

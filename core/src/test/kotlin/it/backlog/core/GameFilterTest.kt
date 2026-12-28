@@ -135,6 +135,22 @@ class GameFilterTest {
         listOf("MHWilds: Weapons", "Rey Dau"), emptyList(), listOf("MHW: Weapons", "Behemoth"),
     )
 
+    @Test fun giochiSenzaCategoriaGiochi() {
+        check("Final Fantasy XVI", "Final Fantasy Wiki", false,
+            mapOf("World of Final Fantasy" to listOf("World of Final Fantasy"), "Miney" to listOf("Bosses in World of Final Fantasy"), "Chocobo" to listOf("Recurring creatures"), "Clive" to listOf("Characters in Final Fantasy XVI")),
+            listOf("Clive"), listOf("Chocobo"), listOf("Miney"))
+        check("Sonic Frontiers", "Sonic Wiki Zone", false,
+            mapOf("Shadow the Hedgehog" to listOf("Characters"), "Shadow the Hedgehog (game)" to listOf("Shadow the Hedgehog games"), "Light Shot" to listOf("Shadow the Hedgehog weapons"), "Ring" to listOf("Items")),
+            emptyList(), listOf("Ring"), listOf("Light Shot"))
+        check("Kingdom Hearts III", "Kingdom Hearts Wiki", false, mapOf("Weapons (KHBBS)" to listOf("Weapons")), listOf("Weapons (KHIII)"), emptyList(), listOf("Weapons (KHBBS)"))
+    }
+
+    @Test fun raccoltaSconosciuta() = check(
+        "Uncharted: Legacy of Thieves Collection", "Uncharted Wiki", false,
+        mapOf("Uncharted 4: A Thief's End" to listOf("Games"), "Brute" to listOf("Uncharted 4: A Thief's End enemies"), "Kickback" to listOf("Gameplay")),
+        emptyList(), listOf("Brute", "Kickback"), emptyList(),
+    )
+
     @Test fun trilogiaNonRaccolta() {
         // "It is the second main entry in the Xenoblade Chronicles trilogy": non contiene gli altri due
         val pages = listOf("Xenoblade Chronicles", "Xenoblade Chronicles 2", "Xenoblade Chronicles 3").associateWith { listOf("Games") } + mapOf("Zanza" to listOf("Xenoblade Chronicles 3 bosses"))

@@ -1,5 +1,8 @@
 package it.backlog.app.ui
 
+import it.backlog.core.fold
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -130,8 +133,11 @@ internal fun MapsTab(
         val sub = if (n > 0) "$n di ${m.markers} trovati" else "${m.markers} segnaposti"
         return MapItem(MappaRecente(MappaRecente.WIKI, m.title, "", a).key, MappaRecente.shortName(m.title), if (other) "$sub · forse di un altro gioco" else "Wiki · $sub", m.thumb) { onMap(a, m.title) }
     }
-    val wiki = byWiki.flatMap { (a, p) -> p.second.filter { it.ofGame || data.trovati[it.title] != null }.map { wikiItem(a, it, false) } }
-    val others = byWiki.flatMap { (a, p) -> p.second.filter { !it.ofGame && data.trovati[it.title] == null }.map { wikiItem(a, it, true) } }
+    // due wiki possono avere la stessa mappa (wiki.gg nasce spesso da una copia di Fandom): se ne mostra una
+    val seen = HashSet<String>()
+    fun twin(m: MapFinder.Info) = !seen.add(fold(MappaRecente.shortName(m.title)) + "|" + m.markers)
+    val wiki = byWiki.flatMap { (a, p) -> p.second.filter { it.ofGame || data.trovati[it.title] != null }.filter { !twin(it) }.map { wikiItem(a, it, false) } }
+    val others = byWiki.flatMap { (a, p) -> p.second.filter { !it.ofGame && data.trovati[it.title] == null }.filter { !twin(it) }.map { wikiItem(a, it, true) } }
     val links = webMapLinks(data)
     val allSaved by app.offline.webPages.collectAsState()
     val linkUrls = links.map { it.url }
@@ -162,9 +168,9 @@ internal fun MapsTab(
             if (grid.isNotEmpty() || links.isNotEmpty()) item { Heading("Altre mappe", Modifier.padding(top = 4.dp)) }
         }
         items(grid.chunked(2), key = { it[0].key }) { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { m ->
-                    SectionCard(Modifier.weight(1f).clickable(onClick = m.open)) {
+                    SectionCard(Modifier.weight(1f).fillMaxHeight().clickable(onClick = m.open)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             MapThumb(m.image, Modifier.fillMaxWidth().height(92.dp))
                             Text(m.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))

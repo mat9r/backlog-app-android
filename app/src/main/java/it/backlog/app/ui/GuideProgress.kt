@@ -132,7 +132,7 @@ private fun ProgressHome(g: Game, data: GuideData, onSub: (String) -> Unit, onPa
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Heading("Diario")
-                            Hint(if (data.sessioni.isEmpty()) "Sessioni e note, anche con foto" else "${data.sessioni.size} sessioni · ${PlayTime.fmt(data.sessioni.sumOf { it.minuti })}")
+                            Hint(if (data.sessioni.isEmpty()) "Sessioni e note, anche con foto" else (if (data.sessioni.size == 1) "1 sessione" else "${data.sessioni.size} sessioni") + " · ${PlayTime.fmt(data.sessioni.sumOf { it.minuti })}")
                         }
                         FilledTonalButton({ noting = true }) { Text("+ Nota") }
                     }
@@ -301,7 +301,7 @@ private fun DiaryPage(g: Game, data: GuideData) {
             val tot = data.sessioni.sumOf { it.minuti }
             val week = PlayTime.perWeek(data.sessioni, java.time.LocalDate.now(), 1).firstOrNull()?.second ?: 0
             Text(
-                if (data.sessioni.isEmpty()) "Nessuna sessione ancora" else "In tutto ${PlayTime.fmt(tot)} in ${data.sessioni.size} sessioni · questa settimana ${PlayTime.fmt(week)}",
+                if (data.sessioni.isEmpty()) "Nessuna sessione ancora" else "In tutto ${PlayTime.fmt(tot)} in ${if (data.sessioni.size == 1) "1 sessione" else "${data.sessioni.size} sessioni"} · questa settimana ${PlayTime.fmt(week)}",
                 fontWeight = FontWeight.SemiBold,
             )
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -48,6 +48,6 @@ class BacklogApp : Application(), ImageLoaderFactory {
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.2).build() }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("copertine")).maxSizeBytes(250L * 1024 * 1024).build() }
         .respectCacheHeaders(false)
-        .crossfade(true)
+        .crossfade(false)
         .build()
 }

@@ -7,6 +7,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import it.backlog.app.ui.*
@@ -54,6 +56,14 @@ abstract class Base(private val tag: String) {
             view.value = v
             repeat(wait * 4) { rule.waitForIdle(); Thread.sleep(250); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
             runCatching { rule.onRoot().captureRoboImage("build/schermate/$tag-$v.png") }.onFailure { println("$v $it") }
+        }
+        if (tag != "tel") return
+        fun wait(n: Int) = repeat(n * 4) { rule.waitForIdle(); Thread.sleep(250); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        view.value = "0b"; wait(2)
+        for ((i, t) in listOf("Guida", "★ Salvate", "Recenti", "Trama e info", "Argomenti", "Altri 8 argomenti", "Mappe", "Offline", "Le mie", "Siti", "Progressi", "Mostra tutta la checklist", "Fonti", "Cambia", "Annulla", "Progressi", "Progressi", "Apri il diario", "Adesso").withIndex()) {
+            val r = runCatching { val n = rule.onAllNodesWithText(t); n[n.fetchSemanticsNodes().size - 1].performClick(); wait(if (t == "Trama e info" || t == "Guida") 8 else 1) }
+            println("gioco tocco $i $t " + (r.exceptionOrNull()?.toString()?.take(200) ?: "ok"))
+            if (i in listOf(3, 5, 7, 11, 17)) runCatching { rule.onRoot().captureRoboImage("build/schermate/tocco-$i.png") }
         }
     }
 }

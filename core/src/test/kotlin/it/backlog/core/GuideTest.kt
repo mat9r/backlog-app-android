@@ -257,6 +257,33 @@ class MapSitesTest {
     }
 }
 
+class SavedWebTest {
+    private val mg = "https://mapgenie.io/elden-ring"
+    private fun p(url: String, from: String? = null, game: String? = null, img: List<String> = emptyList(), map: Boolean = false, file: String = "/a.mht", t: Long = 1) = SavedWeb("t", url, file, t, from, game, img, map)
+
+    @Test fun findsTheGame() {
+        val inner = p("$mg/maps/lands-between"); val other = p("https://mapgenie.io/elden-ring-nightreign"); val viaGoogle = p("https://x.org/a", game = "g1")
+        val all = listOf(inner, other, viaGoogle, p("https://y.org/z", from = "https://y.org/link"), p("$mg/maps/b", game = "g2"))
+        assertEquals(listOf(inner, viaGoogle), SavedWeb.ofGame(all, "g1", listOf(mg)))
+        assertEquals("https://y.org/z", SavedWeb.ofGame(all, "g3", listOf("https://y.org/link")).single().url)
+        // la pagina che non si carica: stesso indirizzo, collegamento di partenza o pagina più interna
+        assertEquals(inner, SavedWeb.forUrl(all, "https://www.mapgenie.io/elden-ring/"))
+        assertEquals("https://y.org/z", SavedWeb.forUrl(all, "https://y.org/link")?.url)
+        assertEquals(null, SavedWeb.forUrl(all, "https://mapgenie.io/hades"))
+    }
+
+    @Test fun picturesOfMaps() {
+        assertEquals("/1.jpg", p(mg, img = listOf("/1.jpg"), map = true).main)
+        assertEquals("/a.mht", p(mg, img = listOf("/1.jpg")).main)
+        assertEquals("/1.jpg", p(mg, img = listOf("/1.jpg"), file = "").main)
+        // salvare di nuovo aggiunge un'altra zona, senza perdere la prima
+        val l = SavedWeb.add(listOf(p(mg, img = listOf("/1.jpg"), map = true, game = "g")), p(mg, img = listOf("/2.jpg"), file = "", t = 2))
+        assertEquals(listOf("/2.jpg", "/1.jpg"), l.single().images); assertEquals("/a.mht", l[0].file); assertEquals("g", l[0].game)
+        // le pagine salvate con le versioni precedenti si leggono ancora
+        assertEquals(p(mg), JSON.decodeFromString(SavedWeb.serializer(), """{"title":"t","url":"$mg","file":"/a.mht","saved":1}"""))
+    }
+}
+
 class WebWikiTest {
     @Test fun discoveryAndLabels() {
         val html = """<html><head><meta name="generator" content="MediaWiki 1.41.1"/>

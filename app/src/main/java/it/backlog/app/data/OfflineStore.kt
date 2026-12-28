@@ -4,6 +4,7 @@ import android.content.Context
 import it.backlog.core.BROWSER_UA
 import it.backlog.core.JSON
 import it.backlog.core.MediaWiki
+import it.backlog.core.SavedWeb
 import it.backlog.core.imageUrls
 import it.backlog.core.replaceImages
 import kotlinx.coroutines.Dispatchers
@@ -117,28 +118,32 @@ class OfflineStore(private val ctx: Context) {
     fun sizeMb(api: String): Double = wikiDir(api).walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1_048_576.0
 
     // ---------- pagine web salvate dal browser interno ----------
-    @Serializable
-    data class WebPage(val title: String, val url: String, val file: String, val saved: Long)
-
-    private val webSer = kotlinx.serialization.builtins.ListSerializer(WebPage.serializer())
+    private val webSer = kotlinx.serialization.builtins.ListSerializer(SavedWeb.serializer())
     private val webPrefs = ctx.getSharedPreferences("offline-web", Context.MODE_PRIVATE)
     private val _web = MutableStateFlow(runCatching { JSON.decodeFromString(webSer, webPrefs.getString("pagine", "[]")!!) }.getOrDefault(emptyList()))
-    val webPages: StateFlow<List<WebPage>> = _web.asStateFlow()
+    val webPages: StateFlow<List<SavedWeb>> = _web.asStateFlow()
     private fun saveWeb() { webPrefs.edit().putString("pagine", JSON.encodeToString(webSer, _web.value)).apply() }
 
-    fun webArchiveFile(url: String) = File(File(root, "web").apply { mkdirs() }, hash(url) + ".mht")
+    private val webDir get() = File(root, "web").apply { mkdirs() }
+    fun webArchiveFile(url: String) = File(webDir, hash(url) + ".mht")
+    fun webImageFile(url: String) = File(webDir, hash(url) + "-" + System.currentTimeMillis() + ".jpg")
+    /** Il browser interno apre dal telefono solo i file salvati qui. */
+    fun isWebFile(uri: String) = uri.startsWith("file://") && runCatching { File(uri.removePrefix("file://")).canonicalFile.parentFile == webDir.canonicalFile }.getOrDefault(false)
 
     @Synchronized
-    fun addWeb(title: String, url: String, file: File) {
-        _web.value = listOf(WebPage(title.ifBlank { url }, url, file.absolutePath, System.currentTimeMillis())) + _web.value.filter { it.url != url }
+    fun addWeb(p: SavedWeb) {
+        val before = _web.value.firstOrNull { it.url == p.url }?.images.orEmpty()
+        _web.value = SavedWeb.add(_web.value, p)
+        val kept = _web.value.first().images.toSet()
+        before.filter { it !in kept }.forEach { File(it).delete() }
         saveWeb()
     }
 
-    fun webFor(url: String): WebPage? = _web.value.firstOrNull { it.url == url && File(it.file).exists() }
+    fun webFor(vararg url: String): SavedWeb? = SavedWeb.forUrl(_web.value.filter { File(it.main).exists() }, *url)
 
     @Synchronized
     fun removeWeb(url: String) {
-        _web.value.filter { it.url == url }.forEach { File(it.file).delete() }
+        _web.value.filter { it.url == url }.forEach { p -> (p.images + p.file).filter { it.isNotEmpty() }.forEach { File(it).delete() } }
         _web.value = _web.value.filter { it.url != url }
         saveWeb()
     }

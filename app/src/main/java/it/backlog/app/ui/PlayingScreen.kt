@@ -51,7 +51,7 @@ import it.backlog.core.Stato
 @Composable
 fun PlayingScreen(
     games: List<Game>?, onGuide: (String) -> Unit, onOpenGame: (String) -> Unit, onExplore: (String) -> Unit = {},
-    onPage: (String, String, String) -> Unit, onPersonalMap: (String, String) -> Unit, onOpenFile: (String) -> Unit,
+    onPage: (String, String, String) -> Unit, onPersonalMap: (String, String) -> Unit,
     contentPadding: PaddingValues,
 ) {
     val store = (LocalContext.current.applicationContext as BacklogApp).offline
@@ -76,19 +76,9 @@ fun PlayingScreen(
             SectionCard {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Pagine web salvate offline", fontWeight = FontWeight.Bold)
-                    Text("Salvate dal browser interno (menu ⋮ → Salva per leggere offline). Le pagine molto interattive offline possono funzionare solo in parte.",
+                    Text("Salvate dal browser interno (menu ⋮ → Salva per leggere offline). Delle mappe interattive resta l'immagine della zona salvata.",
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    webPages.forEach { w ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clickable { onOpenFile("file://" + w.file) }.padding(vertical = 4.dp)) {
-                                Text(w.title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(w.url.removePrefix("https://").removePrefix("www."), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            androidx.compose.material3.IconButton({ store.removeWeb(w.url) }) {
-                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Clear, "Elimina")
-                            }
-                        }
-                    }
+                    SavedWebList(webPages) { store.removeWeb(it.url) }
                 }
             }
         }

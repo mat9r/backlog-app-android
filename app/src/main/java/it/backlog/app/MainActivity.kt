@@ -93,6 +93,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** schermate legate a un gioco (il suo id è nell'argomento "id") */
+private val GAME_ROUTES = setOf("gioco", "guida", "cerca", "categoria", "wiki", "mappa", "mappamia")
+
 private data class Tab(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 private val TABS = listOf(
     Tab("libreria", "Libreria", Icons.Filled.Home),
@@ -116,15 +119,20 @@ private fun App(vm: MainViewModel = viewModel()) {
     val uriHandler = remember(nav) {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) {
-                if (uri.startsWith("http://") || uri.startsWith("https://")) nav.navigate("web?u=" + Uri.encode(uri))
+                if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                    // dalle schermate di un gioco si passa anche il gioco: le pagine salvate offline finiscono nella sua guida
+                    val at = nav.currentBackStackEntry
+                    val game = at?.arguments?.getString("id")?.takeIf { at.destination.route.orEmpty().substringBefore('/') in GAME_ROUTES }
+                    nav.navigate("web?u=" + Uri.encode(uri) + "&g=" + Uri.encode(game.orEmpty()))
+                } else if (app.offline.isWebFile(uri)) nav.navigate("web?u=" + Uri.encode(uri))
                 else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(uri))) }
             }
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides uriHandler) {
     NavHost(nav, startDestination = "main") {
-        composable("web?u={u}", arguments = listOf(navArgument("u") { type = NavType.StringType; defaultValue = "" })) { e ->
-            WebScreen(e.arguments?.getString("u").orEmpty()) { nav.popBackStack() }
+        composable("web?u={u}&g={g}", arguments = listOf("u", "g").map { k -> navArgument(k) { type = NavType.StringType; defaultValue = "" } }) { e ->
+            WebScreen(e.arguments?.getString("u").orEmpty(), e.arguments?.getString("g")?.ifEmpty { null }) { nav.popBackStack() }
         }
         composable("main") { Main(vm, nav) }
         composable("gioco/nuovo") { EditScreen(vm, null) { nav.popBackStack() } }
@@ -283,7 +291,6 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
                     onExplore = { id -> root.navigate("guida/$id?tab=1") },
                     onPage = { id, a, t -> root.navigate("wiki/$id?api=${Uri.encode(a)}&t=${Uri.encode(t)}") },
                     onPersonalMap = { id, m -> root.navigate("mappamia/$id?m=${Uri.encode(m)}") },
-                    onOpenFile = { f -> root.navigate("web?u=" + Uri.encode(f)) },
                     contentPadding = pad,
                 )
             }

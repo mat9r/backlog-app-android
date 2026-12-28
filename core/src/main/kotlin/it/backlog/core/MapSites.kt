@@ -245,7 +245,11 @@ object MapSites {
             Callable<Result?> { pindrop(names) } + Callable<Result?> { fextralife(net, rd, names) }
         val ex = Executors.newFixedThreadPool(6)
         try {
-            return jobs.map { j -> ex.submit(j) }.mapNotNull { f -> runCatching { f.get() }.getOrNull() }
+            val res = jobs.map { j -> ex.submit(j) }.mapNotNull { f -> runCatching { f.get() }.getOrNull() }
+            val general = SITES.map { it.name }
+            // senza rete anche Fextralife non ha risposto: il collegamento già trovato resta
+            val offline = res.filter { it.site in general }.all { it.status == UNREACHABLE }
+            return if (offline) res.map { if (it.site == "Fextralife" && it.link == null) it.copy(status = UNREACHABLE) else it } else res
         } finally { ex.shutdown() }
     }
 

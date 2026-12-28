@@ -73,6 +73,7 @@ import it.backlog.core.NintendoEu
 import it.backlog.core.SteamAchievements
 import it.backlog.core.SteamLibrary
 import it.backlog.core.SavedLink
+import it.backlog.core.SavedWeb
 import it.backlog.core.GameFilter
 import it.backlog.core.GuideTopics
 import it.backlog.core.PlayTime
@@ -582,6 +583,15 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
                             }) { Icon(Icons.Filled.Clear, "Togli") }
                         }
                     }
+                    // salvate dal browser interno: si aprono anche senza connessione
+                    val offline = (ctx.applicationContext as BacklogApp).offline
+                    val allSaved by offline.webPages.collectAsState()
+                    val savedHere = SavedWeb.ofGame(allSaved, g.id, links.map { it.url } + data.wikiWeb.map { it.url })
+                    if (savedHere.isNotEmpty()) {
+                        Text("Salvate offline", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                        Hint("Delle mappe interattive resta l'immagine della zona salvata, da ingrandire con due dita.")
+                        SavedWebList(savedHere) { offline.removeWeb(it.url) }
+                    } else if (links.isNotEmpty()) Hint("Per averle senza connessione: apri una mappa, inquadra la zona e tocca ⋮ → Salva per leggere offline.")
                     val status by guide.mapSiteStatus.collectAsState()
                     status[g.id]?.let { rs ->
                         val missing = rs.filter { it.link == null && it.status != MapSites.UNREACHABLE }.joinToString { it.site }

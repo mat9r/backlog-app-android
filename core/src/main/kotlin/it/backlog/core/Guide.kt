@@ -103,12 +103,46 @@ data class PersonalMap(
     val fonte: String = "galleria",
     val categorie: List<InteractiveMap.Category> = DEFAULT_CATEGORIES,
     val segnaposti: List<InteractiveMap.Marker> = emptyList(),
+    /** wiki da cui è stata copiata (indirizzo API): serve per aprire pagine e immagini dei segnaposti */
+    val wiki: String? = null,
+    /** da citare: nome della wiki e della mappa copiata */
+    val origine: String? = null,
 ) {
     val foundKey get() = "personale:$id"
+
+    /**
+     * Aggiunge i segnaposti di una mappa della wiki (solo quelli delle categorie in [keep] e dentro l'immagine), che
+     * diventano modificabili come i propri. Le categorie con lo stesso nome si uniscono; copiando due volte non si duplica nulla.
+     */
+    fun plus(m: InteractiveMap, keep: (InteractiveMap.Marker) -> Boolean = { true }): PersonalMap {
+        val picked = m.shown.filter(keep)
+        val cats = categorie.toMutableList()
+        val ids = HashMap<String, String>()
+        for (c in m.categories) {
+            if (picked.none { it.category == c.id }) continue
+            ids[c.id] = cats.firstOrNull { fold(it.nameOrId) == fold(c.nameOrId) }?.id
+                ?: "w${cats.size}:${c.id}".also { cats += InteractiveMap.Category(it, c.name, c.color) }
+        }
+        val have = segnaposti.mapTo(HashSet()) { it.id }
+        val fallback = cats.firstOrNull()?.id.orEmpty()
+        val add = picked.map { k ->
+            k.copy(id = copiedId(m, k), category = ids[k.category] ?: fallback, x = m.fx(k).coerceIn(0.0, 1.0), y = m.fy(k).coerceIn(0.0, 1.0), layers = emptyList())
+        }.filter { have.add(it.id) }
+        return copy(categorie = cats, segnaposti = segnaposti + add)
+    }
 
     fun toInteractive() = InteractiveMap(nome, "", immagine, listOf(0.0, 0.0, 1.0, 1.0), categorie, segnaposti)
 
     companion object {
+        /** oltre questo numero di segnaposti una copia diventa lenta da salvare: si scelgono meno categorie */
+        const val MAX_COPY = 3000
+        private val InteractiveMap.Category.nameOrId get() = name.ifBlank { id }
+        /** identificativo del segnaposto copiato: sempre lo stesso per la stessa mappa */
+        fun copiedId(m: InteractiveMap, k: InteractiveMap.Marker) = "${m.title}#${k.id}"
+        /** per una mappa copiata dalla wiki basta una categoria propria: le altre arrivano con i segnaposti */
+        val NOTES = listOf(InteractiveMap.Category("nota", "Note", "#5f6880"))
+        /** Le due immagini sono la stessa? (Fandom cambia i parametri in fondo all'indirizzo) */
+        fun sameImage(a: String, b: String) = a.substringBefore('?').substringBefore("/revision") == b.substringBefore('?').substringBefore("/revision")
         val DEFAULT_CATEGORIES = listOf(
             InteractiveMap.Category("boss", "Boss", "#d23f3f"),
             InteractiveMap.Category("coll", "Collezionabili", "#e3a008"),

@@ -512,7 +512,7 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
                     scope.launch { found = runCatching { guide.searchMaps(g) }.getOrDefault(emptyList()); searchingMaps = false }
                 }, enabled = !searchingMaps) { Text(if (searchingMaps) "Cerco…" else "Cerca mappe") }
             }
-            Hint("\"Cerca mappe\" controlla le wiki del gioco su Fandom e wiki.gg (mappe con segnaposti e immagini di mappa) e ${MapSites.SITES.size + 1} siti di mappe.")
+            Hint("\"Cerca mappe\" controlla le wiki del gioco su Fandom e wiki.gg (mappe con segnaposti e immagini di mappa) e ${MapSites.SITE_COUNT} siti di mappe. Apri una mappa e tocca \"Copia\" per averla tra le tue, con tutti i segnaposti da modificare.")
         }
         val bw = byWiki
         when {
@@ -566,7 +566,7 @@ private fun MapsTab(g: Game, data: GuideData, onMap: (String, String) -> Unit, o
                     Text("Mappe dai siti specializzati", fontWeight = FontWeight.Bold)
                     Hint("Map Genie, Wand, IGN Maps, Mapmaster, GameMaps, Fextralife e altri, più le mappe dedicate alla serie quando esistono: si aprono dentro l'app con il sito originale, quindi restano il tuo account e i progressi salvati lì.")
                     val links = webMapLinks(data)
-                    if (links.isEmpty()) Hint(if (sitesBusy) "Cerco il gioco su ${MapSites.SITES.size + 1} siti di mappe…" else "Nessuna pagina trovata finora.")
+                    if (links.isEmpty()) Hint(if (sitesBusy) "Cerco il gioco su ${MapSites.SITE_COUNT} siti di mappe…" else "Nessuna pagina trovata finora.")
                     links.forEach { l ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { uri.openUri(l.url) }.padding(vertical = 4.dp)) {

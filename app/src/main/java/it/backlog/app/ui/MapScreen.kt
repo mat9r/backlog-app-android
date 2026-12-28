@@ -98,7 +98,7 @@ sealed interface MapSource {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit, onPage: (String) -> Unit) {
+fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit, onPage: (String) -> Unit, onPersonalMap: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val guide = (ctx.applicationContext as BacklogApp).guide
     val data by guide.data(gameId).collectAsState()
@@ -144,6 +144,7 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
     var newCat by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var copying by remember { mutableStateOf(false) }
     val sel = m?.markers?.firstOrNull { it.id == selId }
 
     fun toggleFound(id: String) = scope.launch {
@@ -159,6 +160,7 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
             title = { Text(m?.title ?: (source as? MapSource.Wiki)?.title?.substringAfter(':') ?: "Mappa", maxLines = 1) },
             navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } },
             actions = {
+                if (source is MapSource.Wiki && m != null && img != null) TextButton({ copying = true }) { Text("Copia") }
                 if (personal != null) {
                     IconButton({ rename = true }) { Icon(Icons.Filled.Edit, "Rinomina") }
                     IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Elimina mappa") }
@@ -219,12 +221,21 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
                 }
             }
             Text(
-                if (personal != null) "Mappa personale" + if (personal.fonte.startsWith("http")) " · immagine dalla wiki (licenza della wiki)" else ""
+                if (personal?.origine != null) "Copiata da ${personal.origine} (licenza della wiki, di solito CC BY-SA), con le tue modifiche"
+                else if (personal != null) "Mappa personale" + if (personal.fonte.startsWith("http")) " · immagine dalla wiki (licenza della wiki)" else ""
                 else "Mappa dalla wiki (licenza della wiki, di solito CC BY-SA)",
                 fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             )
         }
     }
+
+    // ---------- copia di una mappa della wiki tra le proprie ----------
+    if (copying && source is MapSource.Wiki && m != null) CopyDialog(
+        m, m.shown.count { it.category !in hidden }, hidden.isNotEmpty(), data.mappe.filter { PersonalMap.sameImage(it.fonte, m.imageUrl) },
+        onDismiss = { copying = false },
+        copy = { name, into -> guide.copyWikiMap(gameId, api, m, name, hidden, into) },
+        onDone = { copying = false; onPersonalMap(it) },
+    )
 
     // ---------- finestre delle mappe personali ----------
     val pm = personal
@@ -262,6 +273,47 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
             dismissButton = { TextButton({ confirmDelete = false }) { Text("Annulla") } },
         )
     }
+}
+
+/** "Copia": la mappa della wiki diventa una mappa propria (nuova, o unita a una che ha la stessa immagine). */
+@Composable
+private fun CopyDialog(
+    m: InteractiveMap, count: Int, filtered: Boolean, sameImage: List<PersonalMap>, onDismiss: () -> Unit,
+    copy: suspend (String, String?) -> String, onDone: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val bg = m.backgrounds.getOrNull(m.bgIndex)?.name?.takeIf { m.backgrounds.size > 1 && it.isNotBlank() }
+    var name by remember { mutableStateOf(m.title.substringAfterLast(':').substringAfterLast('/') + if (bg != null) " – $bg" else "") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    fun go(into: String?) {
+        busy = true; err = null
+        scope.launch {
+            val id = runCatching { copy(name.trim(), into) }.getOrNull()
+            busy = false
+            if (id != null) onDone(id) else err = "Non riesco a copiare la mappa: controlla la connessione."
+        }
+    }
+    val tooMany = count > PersonalMap.MAX_COPY
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Copia tra le tue mappe") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (tooMany) "Sono $count segnaposti, troppi per una copia (al massimo ${PersonalMap.MAX_COPY}). Nascondi qualche categoria e riprova."
+                    else "$count segnaposti" + (if (filtered) " (solo le categorie visibili)" else "") + ": potrai modificarli, toglierli e aggiungere i tuoi. La copia si apre anche senza connessione.",
+                )
+                if (!tooMany) {
+                    OutlinedTextField(name, { name = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    sameImage.forEach { pm -> OutlinedButton({ go(pm.id) }, enabled = !busy) { Text("Aggiungi a \"${pm.nome}\"") } }
+                }
+                err?.let { Text(it, color = LocalPalette.current.danger) }
+            }
+        },
+        confirmButton = { if (!tooMany) TextButton({ go(null) }, enabled = !busy) { Text(if (busy) "Copio…" else "Crea copia") } },
+        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("Annulla") } },
+    )
 }
 
 @Composable

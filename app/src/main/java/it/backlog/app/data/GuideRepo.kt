@@ -330,6 +330,31 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         return pm
     }
 
+    /**
+     * Copia una mappa della wiki tra le mappe personali, con immagine, categorie, segnaposti e quelli già trovati.
+     * [into]: mappa personale con la stessa immagine a cui aggiungerli (null = mappa nuova). -> id della mappa
+     */
+    suspend fun copyWikiMap(gameId: String, api: String, view: InteractiveMap, name: String, hidden: Set<String>, into: String?): String {
+        val wikiName = withContext(Dispatchers.IO) { runCatching { wiki(api).site().name }.getOrNull() ?: api.substringAfter("://").substringBefore('/') }
+        val source = "$wikiName, ${view.title}"
+        val base = data(gameId).value.mappe.firstOrNull { it.id == into } ?: run {
+            val id = "m" + java.util.UUID.randomUUID().toString().replace("-", "").take(10)
+            PersonalMap(id, name.ifBlank { "Mappa" }, MapImages.download(ctx, net.client, view.imageUrl, id), fonte = view.imageUrl, categorie = PersonalMap.NOTES, wiki = api)
+        }
+        update(gameId) { d ->
+            val cur = d.mappe.firstOrNull { it.id == base.id } ?: base
+            val credit = listOfNotNull(cur.origine, source).flatMap { it.split(" + ") }.distinct().joinToString(" + ")
+            val next = cur.plus(view) { it.category !in hidden }.copy(wiki = cur.wiki ?: api, origine = credit)
+            val had = d.trovati[view.title].orEmpty().toSet()
+            val got = view.markers.filter { it.id in had }.map { PersonalMap.copiedId(view, it) }.filter { id -> next.segnaposti.any { it.id == id } }
+            d.copy(
+                mappe = if (d.mappe.any { it.id == next.id }) d.mappe.map { if (it.id == next.id) next else it } else d.mappe + next,
+                trovati = if (got.isEmpty()) d.trovati else d.trovati + (next.foundKey to (d.trovati[next.foundKey].orEmpty() + got).distinct()),
+            )
+        }
+        return base.id
+    }
+
     suspend fun updateMap(gameId: String, mapId: String, f: (PersonalMap) -> PersonalMap) =
         update(gameId) { d -> d.copy(mappe = d.mappe.map { if (it.id == mapId) f(it) else it }) }
 

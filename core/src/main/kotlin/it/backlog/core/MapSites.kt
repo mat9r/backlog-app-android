@@ -53,7 +53,6 @@ object MapSites {
             Regex("href=\"/game/([A-Za-z0-9_]+)\"(?:(?!href=).){0,500}?alt=\"([^\"]*)\"", RegexOption.DOT_MATCHES_ALL).findAll(h)
                 .map { m -> Entry(listOf(unescape(m.groupValues[2]), m.groupValues[1].replace('_', ' ')), "https://www.gamemaps.net/game/${m.groupValues[1]}") }.toList()
         }) { "https://www.gamemaps.net/game/$it" },
-        Site("PinDrop", "https://pindrop.gg/", Regex("\"/([a-z0-9]+(?:-[a-z0-9]+)*)/map\""), guessable = false) { "https://pindrop.gg/$it/map" },
         Site("Gamepressure", "https://www.gamepressure.com/maps/", Regex("\"/([a-z0-9-]+)/[a-z0-9-]+/z[0-9a-f]+\""), guessable = false, read = ::gamepressure) { "https://www.gamepressure.com/$it/" },
         Site("TH.GL", "https://www.th.gl/", Regex("https://([a-z0-9-]+)\\.th\\.gl\""), guessable = false, read = { h ->
             Regex("<a href=\"(https://[a-z0-9-]+\\.th\\.gl)\"[^>]*>([^<]{3,80})</a>").findAll(h).filter { it.groupValues[1] !in TH_GL_PAGES }
@@ -61,6 +60,19 @@ object MapSites {
         }) { "https://$it.th.gl" },
         Site("Game-Maps", "https://game-maps.com/", Regex("game-maps\\.com/([A-Za-z0-9-]+)/"), guessable = false, read = ::gameMapsCom) { "https://game-maps.com/$it/" },
     )
+
+    /** PinDrop vieta le letture automatiche: l'app non lo contatta, ha solo i collegamenti alle sue mappe. */
+    private val PINDROP = listOf(
+        "enshrouded", "palworld", "sons-of-the-forest", "the-forest", "project-zomboid", "bellwright", "kenshi", "7-days-to-die", "medieval-dynasty",
+        "planet-crafter", "hollow-knight", "hollow-knight-silksong", "subnautica", "subnautica-below-zero", "subnautica-2", "satisfactory", "green-hell",
+        "abiotic-factor", "valheim", "icarus", "gta-6",
+    ).map { Entry(listOf(it), "https://pindrop.gg/$it/map") }
+
+    fun pindrop(titles: List<String>): Result =
+        best(PINDROP, titles)?.let { Result("PinDrop", SavedLink("PinDrop", it.url), FOUND) } ?: Result("PinDrop", null, "non ha questo gioco")
+
+    /** siti controllati a ogni ricerca (oltre a SITES: PinDrop e Fextralife) */
+    val SITE_COUNT get() = SITES.size + 2
 
     private val TH_GL_PAGES = setOf("https://www.th.gl", "https://app.th.gl", "https://assets.th.gl", "https://a.th.gl")
 
@@ -230,7 +242,7 @@ object MapSites {
         val names = titles.filter { it.isNotBlank() }
         val jobs: List<Callable<Result?>> = dedicated(names).map { d -> Callable<Result?> { checkDedicated(rd, d) } } +
             SITES.map { site -> Callable<Result?> { search(rd, site, names) } } +
-            Callable<Result?> { fextralife(net, rd, names) }
+            Callable<Result?> { pindrop(names) } + Callable<Result?> { fextralife(net, rd, names) }
         val ex = Executors.newFixedThreadPool(6)
         try {
             return jobs.map { j -> ex.submit(j) }.mapNotNull { f -> runCatching { f.get() }.getOrNull() }

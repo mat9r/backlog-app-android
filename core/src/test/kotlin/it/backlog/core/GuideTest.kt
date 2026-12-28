@@ -105,6 +105,26 @@ class GuideTest {
 }
 
 class PersonalMapTest {
+    /** Copiare una mappa della wiki: posizioni in frazioni, categorie unite per nome, nessun doppione, fuori dall'immagine scartati. */
+    @Test fun copyFromWiki() {
+        fun mk(id: String, c: String, x: Double, y: Double) = InteractiveMap.Marker(id, c, x, y, "s$id", "nota", "Pagina", "i.png", listOf("a"))
+        val w = InteractiveMap("Map:World", "w.png", "https://a/w.png/revision/latest?cb=1", listOf(0.0, 0.0, 1000.0, 500.0),
+            listOf(InteractiveMap.Category("1", "Boss", "#f00"), InteractiveMap.Category("2", "Casse", "#0f0"), InteractiveMap.Category("3", "Vuota", "#00f")),
+            listOf(mk("a", "1", 250.0, 250.0), mk("b", "2", 1000.0, 500.0), mk("c", "2", 4000.0, 10.0)))
+        val pm = PersonalMap("p", "Mia", "file:///m.png", fonte = w.imageUrl, categorie = PersonalMap.NOTES).plus(w)
+        assertEquals(listOf(0.25 to 0.5, 1.0 to 1.0), pm.segnaposti.map { it.x to it.y })
+        assertEquals(listOf("Note", "Boss", "Casse"), pm.categorie.map { it.name })
+        assertEquals("Pagina", pm.segnaposti[0].link)
+        assertTrue(pm.segnaposti.all { s -> pm.categorie.any { it.id == s.category } })
+        assertEquals(pm, pm.plus(w))
+        // una seconda mappa sulla stessa immagine si aggiunge, e "BOSS" finisce nella categoria che c'è già
+        val more = pm.plus(w.copy(title = "Map:Boss", categories = listOf(InteractiveMap.Category("9", "BOSS", "#fff")), markers = listOf(mk("a", "9", 500.0, 250.0))))
+        assertEquals(3, more.segnaposti.size); assertEquals(3, more.categorie.size); assertEquals(pm.segnaposti[0].category, more.segnaposti[2].category)
+        assertEquals(1, PersonalMap("p", "", "", categorie = PersonalMap.NOTES).plus(w) { it.category != "1" }.segnaposti.size)
+        assertTrue(PersonalMap.sameImage(w.imageUrl, "https://a/w.png/revision/latest?cb=2")); assertTrue(!PersonalMap.sameImage(w.imageUrl, "https://a/z.png"))
+        assertEquals(more, JSON.decodeFromString(PersonalMap.serializer(), JSON.encodeToString(PersonalMap.serializer(), more)))
+    }
+
     @Test fun imagesAndPersonal() {
         val o = JSON.parseToJsonElement("""{"query":{"pages":[
           {"title":"File:Icon.png","index":1,"imageinfo":[{"url":"https://x/i.png","width":32,"height":32,"mime":"image/png"}]},
@@ -208,7 +228,9 @@ class MapSitesTest {
     @Test fun siteLists() {
         assertEquals("https://mapmaster.io/games/silent-hill-f", page("Mapmaster", "<loc>https://mapmaster.io/sitemaps/games/sitemap-game-silent-hill-f.xml</loc>", "Silent Hill f"))
         assertEquals("https://www.gamemaps.net/game/staker2", page("GameMaps", """<a href="/game/staker2" class="c"><img src="x.jpg" alt="S.T.A.L.K.E.R. 2"></a>""", "S.T.A.L.K.E.R. 2: Heart of Chornobyl"))
-        assertEquals("https://pindrop.gg/hollow-knight-silksong/map", page("PinDrop", """<a href="/hollow-knight/map">a</a><a href="/hollow-knight-silksong/map">b</a>""", "Hollow Knight: Silksong"))
+        assertEquals("https://pindrop.gg/hollow-knight-silksong/map", MapSites.pindrop(listOf("Hollow Knight: Silksong")).link?.url)
+        assertEquals(null, MapSites.pindrop(listOf("Hades II")).link)
+        assertTrue(MapSites.SITES.none { "pindrop" in it.index }) // vieta le letture automatiche
         val gp = """<a href="/elden-ring/interactive-dlc-map/z511487" class="link-abs" title="Shadow of the Erdtree: Interactive map">x</a>
             <a href="/elden-ring/interactive-map/z9112a4" class="link-abs" title="Elden Ring: Interactive map">y</a>
             <a href="/resident-evil-4-1/interactive-map/z310981" class="link-abs" title="Resident Evil 4 Remake: Interactive map">z</a>"""

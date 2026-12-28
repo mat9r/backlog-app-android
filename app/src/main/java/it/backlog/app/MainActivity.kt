@@ -178,11 +178,14 @@ private fun App(vm: MainViewModel = viewModel()) {
         }
         composable("mappa/{id}?api={api}&t={t}", arguments = guideArgs) { e ->
             val id = e.arguments?.getString("id").orEmpty(); val api = e.arguments?.getString("api").orEmpty()
-            MapScreen(id, api, MapSource.Wiki(e.arguments?.getString("t").orEmpty()), onBack = { nav.popBackStack() }, onPage = { t -> nav.navigate(wikiRoute(id, api, t)) })
+            MapScreen(id, api, MapSource.Wiki(e.arguments?.getString("t").orEmpty()), onBack = { nav.popBackStack() }, onPage = { t -> nav.navigate(wikiRoute(id, api, t)) },
+                onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") })
         }
         composable("mappamia/{id}?m={m}", arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("m") { type = NavType.StringType; defaultValue = "" })) { e ->
             val id = e.arguments?.getString("id").orEmpty()
-            val api = app.guide.data(id).value.wikiApi.orEmpty()
+            // una mappa copiata resta legata alla sua wiki
+            val gd = app.guide.data(id).value
+            val api = gd.mappe.firstOrNull { it.id == e.arguments?.getString("m") }?.wiki ?: gd.wikiApi.orEmpty()
             MapScreen(id, api, MapSource.Personal(e.arguments?.getString("m").orEmpty()), onBack = { nav.popBackStack() }, onPage = { t -> if (api.isNotEmpty()) nav.navigate(wikiRoute(id, api, t)) })
         }
     }

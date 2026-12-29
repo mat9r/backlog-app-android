@@ -10,10 +10,20 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :app:testDebugUnitTest --no-daemon -q > log.txt 2>&1 || true
-      - run: |
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q 2>&1 | grep "^e: \|wrong\|FAILED" || true
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w it.backlog.app.test/androidx.test.runner.AndroidJUnitRunner > esito.txt 2>&1 || true
+            adb logcat -d | grep "PROVA" | sed "s/.*PROVA/PROVA/" >> esito.txt || true
+      - if: always()
+        run: |
           echo INIZIO-ESITO
-          grep "^e: " log.txt || true
-          for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A14 "<failure" $f | cut -c1-250; grep "^\(fonti\|mappe\|copia\|gioco\|[0-4] \)\|<system-out>" $f | cut -c1-600; done || true
+          head -80 esito.txt
           echo FINE-ESITO
-      - run: for f in app/build/schermate/*.png; do echo "IMG $(basename $f)"; base64 -w 6000 $f; done; echo FINEIMG

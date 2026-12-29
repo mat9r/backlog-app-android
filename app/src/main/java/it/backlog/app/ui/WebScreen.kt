@@ -157,6 +157,9 @@ fun WebScreen(url: String, gameId: String? = null, onClose: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
                 factory = { c ->
                     WebView(c).apply {
+                        // senza queste misure il WebView si comporta come "alto quanto il contenuto" e dice alla pagina che lo schermo è alto 0:
+                        // menu, filtri e ricerca dei siti (Map Genie) si aprono ma restano invisibili
+                        layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.databaseEnabled = true

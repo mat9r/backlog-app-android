@@ -5,17 +5,19 @@ jobs:
   s:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { t: [TelefonoTest, LungaTest] } }
+    strategy: { fail-fast: false, matrix: { t: [TelefonoTest, LungaTest], p: [a, b, c, d] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :app:testDebugUnitTest --tests "*${{ matrix.t }}" --no-daemon -q > log.txt 2>&1 || true
+      - env: { PARTE: "${{ matrix.p }}" }
+        run: timeout 330 ./gradlew :app:testDebugUnitTest --tests "*${{ matrix.t }}" --no-daemon -q > log.txt 2>&1 || true
       - run: |
           echo INIZIO-ESITO
           grep "^e: " log.txt || true
-          for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A14 "<failure" $f | cut -c1-250; grep "PASSO" $f | cut -c1-500; done || true
+          cat app/build/schermate/passi.txt || tail -20 log.txt
+          for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A14 "<failure" $f | cut -c1-250; done || true
           echo FINE-ESITO
           for f in $(ls app/build/schermate/*.png 2>/dev/null); do echo "IMG $f"; base64 -w 4000 $f; echo FINEIMG; done || true
   emulatore:

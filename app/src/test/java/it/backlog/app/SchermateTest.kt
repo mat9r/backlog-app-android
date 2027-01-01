@@ -34,6 +34,7 @@ abstract class Base(private val tag: String) {
     private fun back(sec: Double = 1.0) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; idle(sec) }
 
     @Test fun schermate() {
+        androidx.test.espresso.IdlingPolicies.setMasterPolicyTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
         val app = ApplicationProvider.getApplicationContext<BacklogApp>()
         val er = Game("er", "Elden Ring", Stato.IN_CORSO.key, "PC", ore = 34.0, stima = 60.0, inizio = "2026-12-01", genere = "RPG", sviluppatore = "FromSoftware", anno = 2022, priorita = 3, voto = 5, note = "Tornare a Caelid con la spada +9.", hltb = Hltb(1, "Elden Ring", 60.0, 101.0, 135.0, 92))
         val games = listOf(er,
@@ -58,10 +59,10 @@ abstract class Base(private val tag: String) {
                 shot("libreria")
                 // a metà del passaggio: la copertina è in volo
                 rule.mainClock.autoAdvance = false
-                rule.onAllNodesWithText("Elden Ring")[0].performClick()
+                rule.onAllNodesWithText("Hollow Knight", substring = true)[0].performClick()
                 rule.mainClock.advanceTimeBy(130); shot("volo-130"); rule.mainClock.advanceTimeBy(130); shot("volo-260")
                 rule.mainClock.autoAdvance = true; idle(2.0); shot("scheda")
-                tap("Modifica"); shot("modifica"); back(); back(1.5); shot("ritorno")
+                back(1.0); shot("ritorno"); tap("Elden Ring", 3.0); shot("scheda-piena"); tap("Modifica"); shot("modifica"); back(); back(1.0)
                 tap("In gioco"); idle(1.0); shot("ingioco"); tap("Il tuo programma", 2.0); shot("programma"); back()
                 tap("Statistiche", 2.0); shot("statistiche"); tap("Impostazioni", 1.5, desc = true); shot("impostazioni")
             }

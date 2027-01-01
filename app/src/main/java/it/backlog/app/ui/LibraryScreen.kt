@@ -154,7 +154,7 @@ private fun Hud(list: List<Game>) {
     SectionCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Stat("Completato", "${Math.round(grow(pct.toFloat()))}%")
+                Stat("Finiti", "${Math.round(grow(pct.toFloat()))}%")
                 Stat("Giochi", "${Math.round(grow(list.size.toFloat()))}")
                 Stat("Ore giocate", "${Math.round(grow(ore.toFloat()))}")
                 Stat("Ore da fare", "${Math.round(grow(resto.toFloat()))}")
@@ -201,9 +201,10 @@ private fun GameCard(g: Game, isSelected: Boolean, selecting: Boolean, onClick: 
     ) {
         Box(if (isSelected) Modifier.border(3.dp, accent, RoundedCornerShape(11.dp)).padding(3.dp) else Modifier) {
             Cover(g.titolo, g.copertinaUrl, g.piattaforma, Modifier.fillMaxWidth().shared("lib-${g.id}"))
-            StatusPill(s, Modifier.padding(6.dp))
-            if (g.wl) Text("★ wishlist", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF2A1D00),
-                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(99.dp)).background(LocalPalette.current.star).padding(horizontal = 6.dp, vertical = 2.dp))
+            // un gioco della wishlist è sempre "da giocare": basta dire che è in wishlist
+            if (!g.wl) StatusPill(s, Modifier.padding(6.dp))
+            else Text("★ wishlist", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF2A1D00),
+                modifier = Modifier.padding(6.dp).clip(RoundedCornerShape(99.dp)).background(LocalPalette.current.star).padding(horizontal = 6.dp, vertical = 2.dp))
             val st = g.stimaOre
             if (s == Stato.IN_CORSO && st != null && st > 0 && g.ore != null) {
                 val f = (g.ore!! / st).coerceIn(0.0, 1.0).toFloat()

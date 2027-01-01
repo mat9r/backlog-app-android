@@ -97,8 +97,8 @@ fun SummaryScreen(vm: MainViewModel, gameId: String, origin: String?, onBack: ()
                 if (g.statoEnum == Stato.IN_CORSO && sess == null) FilledTonalButton({ app.sessions.start(g) }, Modifier.weight(1f)) { Text("▶ Gioca", maxLines = 1) }
             }
 
-            // ---- il tuo giocato
-            SectionCard(Modifier.appear(2)) {
+            // ---- il tuo giocato (un gioco che non hai ancora comprato di solito non ha niente da dire qui)
+            if (!g.wl || g.note.isNotBlank() || g.priorita > 0 || (g.ore ?: 0.0) > 0 || d.checklist.isNotEmpty() || d.sessioni.isNotEmpty()) SectionCard(Modifier.appear(2)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Heading("Il tuo gioco")
                     val ore = g.ore; val st = g.stimaOre
@@ -167,9 +167,9 @@ internal fun Fact(k: String, v: String) = Row(Modifier.fillMaxWidth()) {
 /** Un avviso che riguarda il gioco; [strong] se conviene agire. */
 @Composable
 internal fun Notice(title: String, text: String, modifier: Modifier = Modifier, strong: Boolean = false, action: (@Composable () -> Unit)? = null) {
-    val bg = if (strong) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    val bg = if (strong) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
     val fg = if (strong) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg).padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg).border(1.dp, if (strong) Color.Transparent else MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(title, fontWeight = FontWeight.Bold, color = fg)
         Text(text, fontSize = 13.5.sp, color = fg.copy(alpha = .85f))
         action?.invoke()

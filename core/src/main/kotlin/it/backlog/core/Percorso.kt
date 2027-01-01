@@ -40,7 +40,7 @@ val Tappa.chiave get() = fold(pagina ?: titolo)
 /** Trova nella wiki i percorsi da seguire: pagine che elencano in ordine capitoli, missioni principali o livelli. */
 object Percorsi {
     /** Un percorso possibile. [punti]: quanto è probabile che sia la strada principale del gioco. */
-    data class Trovato(val titolo: String, val tipo: Tipo, val tappe: List<Tappa>, val punti: Int)
+    data class Trovato(val titolo: String, val tipo: Tipo, val tappe: List<Tappa>, val punti: Int, /** false = le missioni giuste, ma la wiki non dice in che ordine */ val ordinato: Boolean = true)
     enum class Tipo(val label: String, val re: Regex, val peso: Int) {
         SOLUZIONE("Soluzione", Regex("(?i)\\bwalkthroughs?\\b|\\bsoluzione\\b|progress(ion)? (route|guide)|\\bgame progress\\b|\\bguide$"), 60),
         STORIA("Missioni principali", Regex("(?i)\\b(main|story|assigned|key|principal[ie]|storia)\\b.*\\b(quests?|missions?|missioni|chapters?|scenarios?)\\b|\\b(quests?|missions?) principal"), 50),
@@ -168,9 +168,9 @@ object Percorsi {
                     val root = WikiHtml.root(html, site.base, site.articlePath)
                     Triple(real, of(PREV) ?: vicina(root, PREV), of(NEXT) ?: vicina(root, NEXT))
                 }.filterNotNull().forEach { (t, a, b) -> links[t] = a to b }
-                val ordered = catena(pages, links) ?: return@runCatching null
+                val ordered = catena(pages, links)
                 val t = tipo(cat)!!
-                Trovato(cat, t, ordered.map { step(it.replace(Regex("\\s*\\(.*?\\)$"), ""), it, "") }, t.peso + 5)
+                Trovato(cat, t, (ordered ?: pages).map { step(it.replace(Regex("\\s*\\(.*?\\)$"), ""), it, "") }, if (ordered != null) t.peso + 5 else t.peso - 30, ordered != null)
             }.getOrNull()
         }
     }
@@ -230,8 +230,17 @@ object Percorsi {
     }
     private val INTERESTING = listOf("boss", "collezionabili", "armi", "armature", "oggetti", "personaggi", "luoghi")
 
-    fun dettagli(w: MediaWiki, page: String): Dettagli {
+    fun dettagli(w: MediaWiki, page: String, titles: List<String> = emptyList()): Dettagli {
         val site = w.site()
+        // "Bosses in Hyrule Warriors" non fa di Link un boss di Breath of the Wild
+        val id = GameIdentity(titles, site.name, w.api)
+        // e il generico "Bosses" vale solo se la wiki non precisa in quale gioco lo è
+        fun fits(cs: List<String>, t: GuideTopics.Topic): Boolean {
+            val m = cs.filter { GuideTopics.matchScore(it, t) >= 3 }
+            if (titles.isEmpty() || m.isEmpty()) return m.isNotEmpty()
+            val who = m.map { id.about(it).first }
+            return GameIdentity.About.THIS in who || GameIdentity.About.OTHER !in who
+        }
         val (real, html) = w.html(page.substringBefore('#'))
         val blocks = WikiHtml.parse(html, site.base, site.articlePath)
         val root = WikiHtml.root(html, site.base, site.articlePath)
@@ -243,7 +252,7 @@ object Percorsi {
         val topics = GuideTopics.TOPICS.associateBy { it.key }
         val by = LinkedHashMap<String, MutableList<String>>()
         for (n in names) {
-            val k = INTERESTING.firstOrNull { k -> cats[n].orEmpty().any { c -> GuideTopics.matchScore(c, topics.getValue(k)) >= 3 } } ?: continue
+            val k = INTERESTING.firstOrNull { k -> fits(cats[n].orEmpty(), topics.getValue(k)) } ?: continue
             by.getOrPut(k) { ArrayList() } += n
         }
         val box = if (part.isEmpty()) blocks.filterIsInstance<Block.Infobox>().firstOrNull() else null

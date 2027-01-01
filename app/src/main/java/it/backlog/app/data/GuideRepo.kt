@@ -346,14 +346,14 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
     }
 
     suspend fun scegliPercorso(gameId: String, t: PercorsoTrovato) = update(gameId) { d ->
-        val n = Percorso(t.p.titolo.substringAfterLast(':').ifBlank { t.p.titolo }, t.p.tappe, t.api, t.p.titolo)
+        val n = Percorso(t.p.titolo.substringAfterLast(':').ifBlank { t.p.titolo }, t.p.tappe, t.api, t.p.titolo, spoiler = !t.p.ordinato)
         // quello che è già spuntato nella checklist vale anche qui
         val done = d.checklist.filter { c -> c.fatto }.map { c -> fold(c.pagina ?: c.testo) }.toSet()
         d.copy(percorso = (d.percorso?.aggiornato(n) ?: n).let { p -> p.copy(tappe = p.tappe.map { s -> if (s.chiave in done) s.copy(fatto = true) else s }) })
     }
 
     private val stepCache = ConcurrentHashMap<String, Percorsi.Dettagli>()
-    suspend fun tappa(api: String, page: String): Percorsi.Dettagli = withContext(Dispatchers.IO) { stepCache["$api|$page"] ?: Percorsi.dettagli(wiki(api), page).also { stepCache["$api|$page"] = it } }
+    suspend fun tappa(g: Game, api: String, page: String): Percorsi.Dettagli = withContext(Dispatchers.IO) { stepCache["$api|$page"] ?: Percorsi.dettagli(wiki(api), page, titles(g)).also { stepCache["$api|$page"] = it } }
 
     /** Segna una cosa fatta ovunque compaia; se non c'era ancora, entra nella checklist nel gruppo [gruppo]. */
     suspend fun segna(gameId: String, nome: String, fatto: Boolean, gruppo: String? = null) = update(gameId) { d ->

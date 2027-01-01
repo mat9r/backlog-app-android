@@ -1,5 +1,7 @@
 package it.backlog.app.ui
 
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.collectAsState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +82,17 @@ fun SettingsScreen(
         }
         UpdateSection(upd.state, upd.onCheck, upd.onDownload, upd.onInstall)
         SteamSection(steam)
+        SectionCard {
+            val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as it.backlog.app.BacklogApp
+            val on by app.repo.gamePass.collectAsState()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("PC Game Pass", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("Ti dico quali giochi del backlog e della wishlist hai già con l'abbonamento, e quali stanno per uscire. Spegnilo se non sei abbonato.", fontSize = 13.5.sp)
+                }
+                androidx.compose.material3.Switch(on, { v -> app.repo.setGamePass(v) })
+            }
+        }
         SectionCard {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Backup automatico", fontWeight = FontWeight.Bold, fontSize = 17.sp)

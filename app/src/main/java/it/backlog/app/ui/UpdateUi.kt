@@ -40,7 +40,7 @@ fun UpdateBanner(st: State, onDownload: () -> Unit, onInstall: () -> Unit) {
             Text(title, color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
             if (action != null) { Spacer(Modifier.width(8.dp)); Button(action.second) { Text(action.first) } }
         }
-        if (st is State.Downloading) LinearProgressIndicator(progress = { st.pct / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        if (st is State.Downloading) Bar(st.pct / 100f, Modifier.fillMaxWidth().padding(top = 6.dp))
     }
 }
 

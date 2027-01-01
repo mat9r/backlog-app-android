@@ -1,5 +1,8 @@
 package it.backlog.app.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import it.backlog.core.Regista
+import it.backlog.core.Sessione
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +49,7 @@ import it.backlog.core.Stato
  * Tutto il resto (mappe, pagine, cose da fare) sta nella guida del gioco, che si apre con un tocco.
  */
 @Composable
-fun PlayingScreen(games: List<Game>?, onGuide: (String) -> Unit, onOpenGame: (String) -> Unit, contentPadding: PaddingValues) {
+fun PlayingScreen(games: List<Game>?, onGuide: (String) -> Unit, onOpenGame: (String) -> Unit, onPlan: () -> Unit, contentPadding: PaddingValues) {
     val app = LocalContext.current.applicationContext as BacklogApp
     val webPages by app.offline.webPages.collectAsState()
     val sess by app.sessions.active.collectAsState()
@@ -71,10 +74,11 @@ fun PlayingScreen(games: List<Game>?, onGuide: (String) -> Unit, onOpenGame: (St
             }
         }
         playing.firstOrNull()?.let { g -> item(key = "hero" + g.id) { HeroCard(g, running == g.id, onGuide, onOpenGame) } }
+        item(key = "programma") { PlanCard(games.orEmpty(), onPlan) }
         val rest = playing.drop(1)
         if (rest.isNotEmpty()) item { Heading("Altri giochi in corso", Modifier.padding(top = 4.dp)) }
         items(rest, key = { it.id }) { g ->
-            SectionCard(Modifier.clickable { onGuide(g.id) }) {
+            SectionCard(Modifier.tap { onGuide(g.id) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(56.dp)) { Cover(g.titolo, g.copertinaUrl, g.piattaforma, Modifier.fillMaxWidth(), small = true) }
                     Spacer(Modifier.width(12.dp))
@@ -127,18 +131,18 @@ private fun hours(g: Game): String {
 private fun HeroCard(g: Game, running: Boolean, onGuide: (String) -> Unit, onOpenGame: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as BacklogApp
     val d by app.guide.data(g.id).collectAsState()
-    SectionCard(Modifier.clickable { onGuide(g.id) }) {
+    SectionCard(Modifier.tap { onGuide(g.id) }) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(118.dp).clickable { onOpenGame(g.id) }) { Cover(g.titolo, g.copertinaUrl, g.piattaforma, Modifier.fillMaxWidth()) }
+                Box(Modifier.width(118.dp).tap { onOpenGame(g.id) }) { Cover(g.titolo, g.copertinaUrl, g.piattaforma, Modifier.fillMaxWidth().shared("gio-${g.id}")) }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(g.titolo, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Hint(hours(g))
                     val st = g.stimaOre
                     val ore = g.ore
-                    if (ore != null && st != null && st > 0) LinearProgressIndicator(progress = { (ore / st).coerceIn(0.0, 1.0).toFloat() }, modifier = Modifier.fillMaxWidth().height(5.dp))
-                    d.checklist.firstOrNull { !it.fatto }?.let { Text("Prossimo: " + it.testo, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    if (ore != null && st != null && st > 0) Bar((ore / st).coerceIn(0.0, 1.0).toFloat(), Modifier.fillMaxWidth())
+                    (d.percorso?.attuale?.titolo ?: d.checklist.firstOrNull { !it.fatto }?.testo)?.let { Text("Prossimo: " + it, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,4 +152,27 @@ private fun HeroCard(g: Game, running: Boolean, onGuide: (String) -> Unit, onOpe
             }
         }
     }
+}
+
+/** Il programma in due righe: cosa viene dopo e la prossima uscita attesa. */
+@Composable
+private fun PlanCard(games: List<Game>, onPlan: () -> Unit) {
+    val app = LocalContext.current.applicationContext as BacklogApp
+    val fixed by app.repo.oreSettimana.collectAsState()
+    val uscite by app.repo.uscite.collectAsState()
+    var sessions by remember { mutableStateOf<Map<String, List<Sessione>>?>(null) }
+    val active by app.sessions.active.collectAsState()
+    LaunchedEffect(active) { sessions = app.guide.all().mapValues { e -> e.value.sessioni } }
+    val today = java.time.LocalDate.now()
+    val plan = remember(games, fixed, uscite, sessions) {
+        sessions?.let { s -> pianoDi(games, uscite, s, if (fixed > 0) fixed.toDouble() else Regista.ritmo(s.values.flatten(), today) ?: DEFAULT_ORE, today) }
+    }
+    if (games.isEmpty()) return
+    val first = plan?.turni?.firstOrNull()
+    val next = plan?.turni?.getOrNull(1)
+    val sub = listOfNotNull(
+        first?.let { "${it.gioco.titolo} fino al ${Regista.data(it.giocaFino)}" },
+        next?.let { "poi ${it.gioco.titolo}" },
+    ).joinToString(", ")
+    GoRow("Il tuo programma", plan?.attese?.firstOrNull()?.takeIf { it.data.isBefore(today.plusDays(45)) }?.let { a -> a.gioco.titolo + ": " + a.testo.replaceFirstChar(Char::lowercase) } ?: sub.ifEmpty { "Cosa giocare, in che ordine e fino a quando" }, onPlan)
 }

@@ -1,5 +1,7 @@
 package it.backlog.app.ui
 
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +72,7 @@ private val TABS = listOf(
 @Composable
 fun GuideScreen(
     gameId: String, onBack: () -> Unit, onPage: (String, String) -> Unit, onMap: (String, String) -> Unit, onPersonalMap: (String) -> Unit,
-    onCategory: (String, String) -> Unit = { _, _ -> }, onSearch: () -> Unit = {}, onOpenGame: () -> Unit = {}, startTab: Int = GuideTabs.NOW,
+    onCategory: (String, String) -> Unit = { _, _ -> }, onSearch: () -> Unit = {}, onFrame: () -> Unit = {}, onSpot: (GuideRepo.SuMappa) -> Unit = {}, onOpenGame: () -> Unit = {}, startTab: Int = GuideTabs.NOW,
 ) {
     val app = LocalContext.current.applicationContext as BacklogApp
     val guide = app.guide
@@ -101,6 +103,7 @@ fun GuideScreen(
                     navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } },
                     actions = {
                         if (tab == GuideTabs.MAPS) IconButton({ newMap = true }) { Icon(Icons.Filled.Add, "Nuova mappa") }
+                        IconButton(onFrame) { Icon(Icone.Foto, "Inquadra lo schermo") }
                         if (tab != GuideTabs.NOW) IconButton(onSearch) { Icon(Icons.Filled.Search, "Cerca in tutta la guida") }
                     },
                 )
@@ -123,15 +126,15 @@ fun GuideScreen(
         if (g == null) { Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return@Scaffold }
         Box(Modifier.padding(pad).fillMaxSize()) {
             // ogni scheda ricorda dove eri arrivato
-            holder.SaveableStateProvider(tab) {
-                when (tab) {
+            AnimatedContent(tab, transitionSpec = { Nav.tabIn togetherWith Nav.tabOut }, label = "scheda") { shown -> holder.SaveableStateProvider(shown) {
+                when (shown) {
                     GuideTabs.NOW -> NowTab(g, data, onSearch, onPage, onMap, onPersonalMap, onOpenGame) { t, sub -> progress = sub; tab = t }
                     GuideTabs.READ -> ReadTab(g, data, searching, onPage, onCategory, { searchSources() }) { tab = GuideTabs.SOURCES }
                     GuideTabs.MAPS -> MapsTab(g, data, mapsBusy, mapsVersion, newMap, { newMap = it }, { searchMaps() }, onMap, onPersonalMap)
-                    GuideTabs.PROGRESS -> ProgressTab(g, data, progress, { progress = it }, onPage)
+                    GuideTabs.PROGRESS -> ProgressTab(g, data, progress, { progress = it }, onPage, onSpot)
                     else -> SourcesTab(g, data, searching, mapsBusy, { searchSources() }, { searchMaps() })
                 }
-            }
+            } }
         }
     }
 }
@@ -151,7 +154,7 @@ internal fun Loading(text: String) = Row(verticalAlignment = Alignment.CenterVer
 /** Una riga che porta a un'altra pagina. */
 @Composable
 internal fun GoRow(title: String, sub: String?, onClick: () -> Unit) {
-    SectionCard(Modifier.clickable(onClick = onClick)) {
+    SectionCard(Modifier.tap(onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -184,7 +187,7 @@ internal fun OthersToggle(n: Int, open: Boolean, onClick: () -> Unit) = TextButt
 
 @Composable
 internal fun PageRow(title: String, snippet: String?, onClick: () -> Unit) {
-    SectionCard(Modifier.clickable(onClick = onClick)) {
+    SectionCard(Modifier.tap(onClick = onClick)) {
         Column {
             Text(title, fontWeight = FontWeight.SemiBold)
             snippet?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }

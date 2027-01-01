@@ -1,5 +1,7 @@
 package it.backlog.app.ui
 
+import it.backlog.core.chiave
+import it.backlog.core.Tappa
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
@@ -263,6 +265,13 @@ fun WikiPageScreen(gameId: String, api: String, address: String, onBack: () -> U
                             IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Altro") }
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem(text = { Text("✎ Nota su questa pagina") }, onClick = { menu = false; noting = true })
+                                if (data.percorso != null) DropdownMenuItem(text = { Text("➜ Aggiungi al percorso") }, onClick = {
+                                    menu = false
+                                    scope.launch {
+                                        guide.update(gameId) { d -> d.copy(percorso = d.percorso?.let { q -> if (q.tappe.any { it.chiave == fold(p.title) }) q else q.copy(tappe = q.tappe + Tappa("t" + Integer.toHexString(fold(p.title).hashCode()), p.title, p.title)) }) }
+                                        toast = "Aggiunta in fondo al percorso"
+                                    }
+                                })
                                 DropdownMenuItem(text = { Text("☑ Aggiungi alla checklist") }, onClick = {
                                     menu = false
                                     scope.launch { val n = guide.addToChecklist(gameId, listOf(p.title), null); toast = if (n > 0) "Aggiunta alla checklist" else "È già nella checklist" }

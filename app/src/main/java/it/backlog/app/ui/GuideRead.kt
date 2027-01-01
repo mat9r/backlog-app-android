@@ -302,7 +302,7 @@ private fun SubjectRow(row: List<WikiIndex.Card>, data: GuideData, api: String, 
             val one = c.single
             val topic = c.topic
             val done = data.checklist.filter { it.gruppo == if (one != null && one.category) one.target else c.title }
-            SectionCard(Modifier.weight(1f).fillMaxHeight().clickable {
+            SectionCard(Modifier.weight(1f).fillMaxHeight().tap {
                 if (one == null) onCategory(api, INDEX_CARD + c.title) else if (one.category) onCategory(api, one.target) else onPage(api, one.target)
             }) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

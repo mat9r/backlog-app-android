@@ -1,5 +1,6 @@
 package it.backlog.app.work
 
+import it.backlog.core.Conviene
 import it.backlog.core.Editorial
 import it.backlog.core.UsatoResult
 import it.backlog.core.UsatoSearch
@@ -165,6 +166,7 @@ class Updater(private val ctx: Context, private val repo: Repo) {
         msgs += enrich(null)
         notifyWishlist(today)
         usatoWishlist()
+        mercato(completo = true)
         msgs.joinToString(", ")
     }
 
@@ -201,6 +203,49 @@ class Updater(private val ctx: Context, private val repo: Repo) {
         if (lines.isEmpty()) return
         repo.notificati = done
         notify(ctx, if (lines.size == 1) "Offerta sotto il tuo prezzo" else "${lines.size} offerte sotto il tuo prezzo", lines.joinToString("\n"))
+    }
+
+    /** Prezzi, upgrade e Game Pass (ogni giorno); con [completo] anche il valore dei giochi fisici (una volta a settimana). */
+    suspend fun mercato(completo: Boolean) = withContext(Dispatchers.IO) {
+        val m = (ctx.applicationContext as BacklogApp).mercato
+        val games = repo.allGames()
+        val done = repo.notificati.toMutableSet()
+        val offers = ArrayList<String>(); val news = ArrayList<String>()
+
+        m.prezzi(games.filter { it.wl })
+        for (g in games) {
+            val max = g.wlPrezzo ?: continue
+            if (!g.wl || g.wlFormato == "Fisico") continue
+            val p = m.data.value.prezzi[g.id]?.takeIf { it.inVendita } ?: continue
+            val now = p.prezzo ?: continue
+            if (now > max || !done.add("eshop:${g.id}@$now")) continue
+            offers += "${g.titolo}: ${UsatoSearch.fmt(now)} sull'eShop" + (if (p.percento > 0) " (-${p.percento}%" + (p.fineSconto?.let { d -> " fino al ${Conviene.giornoIt(d)}" } ?: "") + ")" else "") + ", il tuo massimo è ${UsatoSearch.fmt(max)}"
+        }
+
+        for ((g, u) in m.upgrade(games)) {
+            if (!done.add("upgrade:${g.id}:${u.nsuid}")) continue
+            val pr = u.prezzo
+            news += "${g.titolo}: versione migliorata per Switch 2, " + if (pr == null) "prezzo da annunciare" else if (pr == 0.0) "aggiornamento gratuito" else UsatoSearch.fmt(pr)
+        }
+
+        if (repo.gamePass.value) {
+            val known = m.load().gamePass.titoli.isNotEmpty()
+            m.gamePass()
+            for (g in games) {
+                val s = m.suGamePass(g) ?: continue
+                // al primo controllo si parla solo di quelli che stanno per uscire, non di tutto il catalogo
+                val fresh = done.add("gamepass:${g.id}")
+                if (s.staPerUscire) { if (done.add("gamepass-via:${g.id}@${LocalDate.now().toString().take(7)}")) news += "${g.titolo} sta per uscire da PC Game Pass: giocalo adesso o mettilo da parte" }
+                else if (fresh && known && g.wl) news += "${g.titolo} è su PC Game Pass: puoi non comprarlo"
+            }
+        }
+
+        if (completo) for ((g, v) in m.valori(games)) {
+            if (done.add("valore:${g.id}@${LocalDate.now().toString().take(7)}")) news += "${g.titolo}: l'usato è sceso a circa ${UsatoSearch.fmt(v.stima)} (-${v.calo()}%)"
+        }
+        repo.notificati = done
+        if (offers.isNotEmpty()) notify(ctx, if (offers.size == 1) "Sotto il tuo prezzo sull'eShop" else "${offers.size} giochi sotto il tuo prezzo sull'eShop", offers.joinToString("\n"))
+        if (news.isNotEmpty()) notify(ctx, if (news.size == 1) "Novità su un tuo gioco" else "Novità su ${news.size} tuoi giochi", news.joinToString("\n"))
     }
 
     private fun isMetered(): Boolean =
@@ -259,6 +304,12 @@ class Updater(private val ctx: Context, private val repo: Repo) {
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("controllo-versione", ExistingPeriodicWorkPolicy.KEEP, req)
         }
 
+        /** Una volta al giorno: prezzi della wishlist, upgrade per Switch 2 e Game Pass. */
+        fun scheduleMercato(ctx: Context) {
+            val req = PeriodicWorkRequestBuilder<MercatoWorker>(1, TimeUnit.DAYS).setConstraints(netOk).setInitialDelay(3, TimeUnit.MINUTES).build()
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("mercato", ExistingPeriodicWorkPolicy.KEEP, req)
+        }
+
         fun runNow(ctx: Context) {
             val req = OneTimeWorkRequestBuilder<UpdateWorker>().setConstraints(netOk).build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, req)
@@ -302,6 +353,13 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         return try {
             Updater(app, app.repo).weekly(); Result.success()
         } catch (e: Exception) { if (runAttemptCount < 2) Result.retry() else Result.failure() }
+    }
+}
+
+class MercatoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as BacklogApp
+        return try { Updater(app, app.repo).mercato(completo = false); Result.success() } catch (e: Exception) { if (runAttemptCount < 2) Result.retry() else Result.failure() }
     }
 }
 

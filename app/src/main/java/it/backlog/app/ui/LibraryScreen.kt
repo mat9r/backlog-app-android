@@ -136,7 +136,7 @@ fun LibraryScreen(
             GameCard(
                 g, isSelected = sel?.contains(g.id) == true, selecting = sel != null,
                 onClick = { if (sel == null) onOpen(g.id) else onSelected(if (g.id in sel) sel - g.id else sel + g.id) },
-                onLong = { onSelected((sel ?: emptySet()) + g.id) },
+                onLong = { onSelected((sel ?: emptySet()) + g.id) }, modifier = Modifier.animateItem(),
             )
         }
     }
@@ -154,17 +154,17 @@ private fun Hud(list: List<Game>) {
     SectionCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Stat("Completato", "$pct%")
-                Stat("Giochi", "${list.size}")
-                Stat("Ore giocate", "${Math.round(ore)}")
-                Stat("Ore da fare", "${Math.round(resto)}")
+                Stat("Completato", "${Math.round(grow(pct.toFloat()))}%")
+                Stat("Giochi", "${Math.round(grow(list.size.toFloat()))}")
+                Stat("Ore giocate", "${Math.round(grow(ore.toFloat()))}")
+                Stat("Ore da fare", "${Math.round(grow(resto.toFloat()))}")
             }
             Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(3.dp)).background(pal.todo.bg)) {
                 if (list.isNotEmpty()) {
-                    if (done > 0) Box(Modifier.weight(done.toFloat()).height(10.dp).background(pal.done.fg))
-                    if (play > 0) Box(Modifier.weight(play.toFloat()).height(10.dp).background(pal.play.fg))
-                    val rest = list.size - done - play
-                    if (rest > 0) Spacer(Modifier.weight(rest.toFloat()))
+                    val d = grow(done / list.size.toFloat()); val p = grow(play / list.size.toFloat())
+                    if (d > 0.001f) Box(Modifier.weight(d).height(10.dp).background(pal.done.fg))
+                    if (p > 0.001f) Box(Modifier.weight(p).height(10.dp).background(pal.play.fg))
+                    if (d + p < 0.999f) Spacer(Modifier.weight(1f - d - p))
                 }
             }
         }
@@ -192,15 +192,15 @@ fun <T> MenuButton(label: String, options: List<T>, show: (T) -> String, onPick:
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GameCard(g: Game, isSelected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+private fun GameCard(g: Game, isSelected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit, modifier: Modifier = Modifier) {
     val s = g.statoEnum
     val accent = MaterialTheme.colorScheme.primary
     Column(
-        Modifier.combinedClickable(onClick = onClick, onLongClick = onLong),
+        modifier.tap(RoundedCornerShape(11.dp), onLongClick = onLong, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(if (isSelected) Modifier.border(3.dp, accent, RoundedCornerShape(11.dp)).padding(3.dp) else Modifier) {
-            Cover(g.titolo, g.copertinaUrl, g.piattaforma, Modifier.fillMaxWidth())
+            Cover(g.titolo, g.copertinaUrl, g.piattaforma, Modifier.fillMaxWidth().shared("lib-${g.id}"))
             StatusPill(s, Modifier.padding(6.dp))
             if (g.wl) Text("★ wishlist", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFF2A1D00),
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(99.dp)).background(LocalPalette.current.star).padding(horizontal = 6.dp, vertical = 2.dp))

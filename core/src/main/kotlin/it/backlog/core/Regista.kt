@@ -72,7 +72,7 @@ object Regista {
             val extra = before.filter { it.gioco !in must && !it.giocaFino.isAfter(d) }.map { it.gioco }
             val whenTxt = if (exact) "Esce il ${data(d)}" else "Esce intorno a ${mese(d)}"
             val txt = when {
-                late.isNotEmpty() -> "$whenTxt: a questo ritmo ${nomi(late.map { it.gioco })} non ${if (late.size == 1) "sarà finito" else "saranno finiti"} in tempo" + late.firstOrNull()?.let { l -> val days = (d.toEpochDay() - oggi.toEpochDay()).coerceAtLeast(1); val need = now.sumOf { rimaste(it, giocate[it.id] ?: 0.0).first } / days * 7; " (servirebbero ${Math.round(need)} ore a settimana)" }.orEmpty() + "."
+                late.isNotEmpty() -> "$whenTxt: a questo ritmo ${nomi(late.map { it.gioco })} non ${if (late.size == 1) "sarà finito" else "saranno finiti"} in tempo" + " (servirebbero ${ceil(out.take(out.indexOf(late.last()) + 1).sumOf { it.ore } / (d.toEpochDay() - oggi.toEpochDay()).coerceAtLeast(1) * 7).toInt()} ore a settimana)."
                 must.isNotEmpty() -> "$whenTxt: chiudi prima ${nomi(must)}" + (if (extra.isNotEmpty()) " e avrai tempo anche per ${nomi(extra)}" else "") + "."
                 extra.isNotEmpty() -> "$whenTxt: prima fai in tempo a finire ${nomi(extra)}."
                 else -> "$whenTxt: hai il campo libero."

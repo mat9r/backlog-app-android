@@ -14,7 +14,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -252,7 +251,7 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
                 // la scheda del segnaposto sale dal basso e resta disegnata mentre scende
                 var last by remember { mutableStateOf<InteractiveMap.Marker?>(null) }
                 LaunchedEffect(sel) { if (sel != null) last = sel }
-                AnimatedVisibility(sel != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut()) { (sel ?: last)?.let { mk ->
+                androidx.compose.animation.AnimatedVisibility(sel != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut()) { (sel ?: last)?.let { mk ->
                     MarkerCard(
                         mk, cats[mk.category], mk.id in found, api, guide, editable = personal != null,
                         onClose = { selId = null }, onFound = { toggleFound(mk.id) }, onPage = onPage,

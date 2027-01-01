@@ -120,7 +120,7 @@ internal fun ShareMapDialog(gameId: String, pm: PersonalMap, onDismiss: () -> Un
                     Text("File salvato. Ora si apre GitHub: entra con il tuo account, trascina o scegli il file e conferma in fondo alla pagina.")
                     Button({ runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(guide.comuni.paginaCarica)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, Modifier.fillMaxWidth()) { Text("Apri GitHub") }
                 } else {
-                    Hint("${pm.segnaposti.size} segnaposti di $title")
+                    Hint((if (pm.segnaposti.size == 1) "1 segnaposto" else "${pm.segnaposti.size} segnaposti") + " di $title")
                     OutlinedTextField(author, { author = it.take(40) }, label = { Text("Firma (facoltativa)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(note, { note = it.take(300) }, label = { Text("Due parole sulla mappa (facoltative)") }, modifier = Modifier.fillMaxWidth())
                     if (!fromWiki) Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { own = !own }, verticalAlignment = Alignment.CenterVertically) {

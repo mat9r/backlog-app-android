@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -102,7 +103,7 @@ fun WishlistScreen(games: List<Game>?, uscite: UsciteData?, usato: Map<String, U
                             )
                         }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
+                    Column(Modifier.padding(start = 10.dp), horizontalAlignment = Alignment.End) {
                         g.wlPrezzo?.let { Text("max ${String.format(Locale.ITALY, "%.2f", it)} €", fontWeight = FontWeight.Bold) }
                         if (g.wlLink.startsWith("http")) TextButton({ uri.openUri(g.wlLink) }) { Text("Apri") }
                         OutlinedButton({ onBought(g.id) }) { Text("Comprato") }

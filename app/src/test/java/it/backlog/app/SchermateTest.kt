@@ -1,17 +1,9 @@
 package it.backlog.app
 
-import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
-import it.backlog.app.ui.*
 import it.backlog.core.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -20,54 +12,68 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDate
 
 abstract class Base(private val tag: String) {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-    private val view = mutableStateOf("")
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private var n = 0
+    private fun idle(sec: Double) = repeat((sec * 5).toInt().coerceAtLeast(1)) { runCatching { rule.waitForIdle() }; Thread.sleep(200); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+    private fun shot(name: String) { n++; runCatching { val r = rule.onAllNodes(isRoot()); r[r.fetchSemanticsNodes().size - 1].captureRoboImage("build/schermate/$tag-${"%02d".format(n)}-$name.png") }.onFailure { println("PASSO foto $name $it") } }
+    private fun tap(t: String, sec: Double = 1.5, desc: Boolean = false, last: Boolean = true, scroll: Boolean = true) {
+        val r = runCatching {
+            val l = if (desc) rule.onAllNodesWithContentDescription(t, substring = true) else rule.onAllNodesWithText(t, substring = true)
+            val c = l.fetchSemanticsNodes().size
+            if (c == 0 && scroll) { val s = rule.onAllNodes(hasScrollToNodeAction()); for (i in 0 until s.fetchSemanticsNodes().size) if (runCatching { s[i].performScrollToNode(hasText(t, substring = true)) }.isSuccess) break }
+            val k = l.fetchSemanticsNodes().size; if (k == 0) error("non trovato")
+            val x = l[if (last) k - 1 else 0]; runCatching { x.performScrollTo() }; x.performClick(); idle(sec)
+        }
+        println("PASSO $tag tocco $t " + (r.exceptionOrNull()?.toString()?.take(160) ?: "ok"))
+    }
+    private fun back(sec: Double = 1.0) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; idle(sec) }
 
     @Test fun schermate() {
         val app = ApplicationProvider.getApplicationContext<BacklogApp>()
-        val g = Game("er", "Elden Ring", Stato.IN_CORSO.key, "PS5", ore = 34.0, stima = 60.0, inizio = "2026-12-01", copertinaUrl = "https://upload.wikimedia.org/wikipedia/en/b/b9/Elden_Ring_Box_art.jpg")
-        val games = listOf(g, Game("sk", "Hollow Knight: Silksong", Stato.IN_CORSO.key, "Switch 2", ore = 12.0, inizio = "2026-11-01"), Game("mk", "Mario Kart World", Stato.IN_CORSO.key, "Switch 2", inizio = "2026-10-01"))
+        val er = Game("er", "Elden Ring", Stato.IN_CORSO.key, "PC", ore = 34.0, stima = 60.0, inizio = "2026-12-01", genere = "RPG", sviluppatore = "FromSoftware", anno = 2022, priorita = 3, voto = 5, note = "Tornare a Caelid con la spada +9.", hltb = Hltb(1, "Elden Ring", 60.0, 101.0, 135.0, 92))
+        val games = listOf(er,
+            Game("hk", "Hollow Knight", Stato.DA_GIOCARE.key, "Switch", formato = "Fisico", stima = 27.0, priorita = 2, aggiunto = 5),
+            Game("zt", "The Legend of Zelda: Tears of the Kingdom", Stato.IN_CORSO.key, "Switch", formato = "Fisico", ore = 20.0, stima = 59.0, inizio = "2026-11-01", aggiunto = 4),
+            Game("pk", "Pikmin 4", Stato.GIOCATO.key, "Switch", formato = "Fisico", ore = 22.0, fine = "2026-10-10", voto = 4, aggiunto = 3),
+            Game("gf", "Gris", Stato.DA_GIOCARE.key, "PC", stima = 4.0, aggiunto = 2),
+            Game("ha", "Hades II", Stato.DA_GIOCARE.key, "Switch 2", wl = true, wlPrezzo = 20.0, stima = 30.0), Game("st", "Starfield", Stato.DA_GIOCARE.key, "PC", wl = true, stima = 23.0),
+            Game("xx", "Monster Hunter Stories 3: Twisted Reflection", Stato.DA_GIOCARE.key, "Switch 2", wl = true, wlPrezzo = 30.0, stima = 40.0), Game("nn", "Gioco Atteso", Stato.DA_GIOCARE.key, "Switch 2", wl = true, stima = 20.0, priorita = 3))
         runBlocking {
             games.forEach { app.repo.save(it) }
-            println("fonti " + runCatching { app.guide.ensureSources(g) }.map { it.wikiApi to it.wikiTrovate })
-            val d = app.guide.data("er").value
-            val api = d.wikiApi
-            if (api != null) runCatching {
-                val i = app.guide.mapList(api, g).also { println("mappe $it") }.first()
-                val m = app.guide.map(api, i.title)
-                println("copia " + app.guide.copyWikiMap("er", api, m, "La mia mappa", emptySet(), null))
-                app.guide.update("er") { x -> x.withRecentMap(MappaRecente(MappaRecente.WIKI, i.title, MappaRecente.shortName(i.title), api, m.imageUrl, m.markers.size)).copy(trovati = x.trovati + (i.title to m.markers.take(2).map { it.id })) }
-            }.onFailure { println("mappe: $it") }
-            val now = System.currentTimeMillis()
-            app.guide.update("er") { x -> x.copy(
-                checklist = listOf(CheckItem("1", "Sconfiggere Radahn"), CheckItem("2", "Trovare la mappa di Caelid"), CheckItem("3", "Godrick", true), CheckItem("4", "Rennala", pagina = "Rennala", gruppo = "Bosses"), CheckItem("5", "Morgott", pagina = "Morgott", gruppo = "Bosses")),
-                recenti = listOf("Starscourge Radahn", "Torrent"), salvate = listOf("Torrent"), mappeVersione = MapSites.VERSION,
-                mappeWeb = listOf(SavedLink("Map Genie", "https://mapgenie.io/elden-ring"), SavedLink("Fextralife", "https://eldenring.wiki.fextralife.com/Interactive+Map")),
-                sessioni = listOf(Sessione(now - 90_000_000, now - 86_400_000, 60)), diario = listOf(VoceDiario("a", now - 80_000_000, "Tornare alla cripta con più livelli"))) }
+            val u = app.repo.loadUscite(); val d = LocalDate.now().plusDays(24).toString()
+            app.repo.saveUscite(u.copy(uscite = u.uscite + Uscita("Gioco Atteso", d, d, "g", "", listOf("Switch 2"), listOf("x"))))
+            println("PASSO fonti " + runCatching { app.guide.ensureSources(er) }.map { it.wikiApi to it.wikiTrovate })
+            app.guide.update("er") { x -> x.copy(checklist = listOf(CheckItem("1", "Sconfiggere Radahn"), CheckItem("3", "Godrick", true)), mappeVersione = MapSites.VERSION, sessioni = listOf(Sessione(System.currentTimeMillis() - 90_000_000, System.currentTimeMillis() - 86_400_000, 60))) }
+            app.mercato.update { m -> m.copy(valori = mapOf("hk" to Valore("2027-01-01", 22.5, 9, 12.0, 15.0, listOf(PrezzoGiorno("2026-12-01", 28.0), PrezzoGiorno("2027-01-01", 22.5))), "zt" to Valore("2027-01-01", 38.0, 14, null, null, listOf(PrezzoGiorno("2027-01-01", 38.0))))) }
+            runCatching { app.guide.mapList(app.guide.data("er").value.wikiApi!!, er).first().let { i -> val m = app.guide.map(app.guide.data("er").value.wikiApi!!, i.title); println("PASSO copia " + app.guide.copyWikiMap("er", app.guide.data("er").value.wikiApi!!, m, "La mia mappa", emptySet(), null)) } }.onFailure { println("PASSO mappa $it") }
         }
-        rule.setContent { BacklogTheme { Surface { key(view.value) { when (val v = view.value) {
-            "" -> {}
-            "gioco" -> PlayingScreen(games, {}, {}, PaddingValues())
-            else -> GuideScreen("er", {}, { _, _ -> }, { _, _ -> }, {}, startTab = v.take(1).toInt())
-        } } } } }
-        for ((v, wait) in listOf("gioco" to 4, "0" to 5, "1" to 25, "2" to 25, "3" to 3, "4" to 6)) {
-            view.value = v
-            repeat(wait * 4) { rule.waitForIdle(); Thread.sleep(250); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
-            runCatching { rule.onRoot().captureRoboImage("build/schermate/$tag-$v.png") }.onFailure { println("$v $it") }
-        }
-        if (tag != "tel") return
-        fun wait(n: Int) = repeat(n * 4) { rule.waitForIdle(); Thread.sleep(250); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
-        view.value = "0b"; wait(2)
-        for ((i, t) in listOf("Guida", "★ Salvate", "Recenti", "Trama e info", "Argomenti", "Altri 8 argomenti", "Mappe", "Offline", "Le mie", "Siti", "Progressi", "Mostra tutta la checklist", "Fonti", "Cambia", "Annulla", "Progressi", "Progressi", "Apri il diario", "Adesso").withIndex()) {
-            val r = runCatching { val n = rule.onAllNodesWithText(t); n[n.fetchSemanticsNodes().size - 1].performClick(); wait(if (t == "Trama e info" || t == "Guida") 8 else 1) }
-            println("gioco tocco $i $t " + (r.exceptionOrNull()?.toString()?.take(200) ?: "ok"))
-            if (i in listOf(3, 5, 7, 11, 17)) runCatching { rule.onRoot().captureRoboImage("build/schermate/tocco-$i.png") }
-        }
+        idle(3.0); shot("libreria")
+        // a metà del passaggio: la copertina è in volo
+        rule.mainClock.autoAdvance = false
+        rule.onAllNodesWithText("Elden Ring")[0].performClick()
+        rule.mainClock.advanceTimeBy(130); shot("volo-130"); rule.mainClock.advanceTimeBy(130); shot("volo-260")
+        rule.mainClock.autoAdvance = true; idle(2.0); shot("scheda")
+        tap("Modifica"); shot("modifica"); back(); back(1.5); shot("ritorno")
+        tap("In gioco"); idle(1.0); shot("ingioco")
+        tap("Il tuo programma", 2.0); shot("programma"); back()
+        tap("Wishlist", 14.0); shot("wishlist")
+        tap("Occasioni", 22.0); shot("occasioni"); back()
+        tap("Hades II", 3.0); shot("scheda-prezzo"); back()
+        tap("In gioco"); tap("Hollow", 0.2); tap("Libreria"); tap("Hollow Knight", 3.0); shot("scheda-fisico"); back()
+        tap("In gioco"); tap("Continua", 4.0, last = false); shot("adesso")
+        tap("Percorso guidato", 14.0); shot("percorsi")
+        tap("Elden Ring Guide", 8.0, last = false); shot("percorso")
+        tap("Boss", 1.5); shot("percorso-boss"); tap("Fatta, avanti", 6.0); shot("percorso-avanti")
+        tap("Mappe", 6.0); tap("Comunità", 4.0); shot("comunita"); tap("Le mie", 1.0); tap("La mia mappa", 5.0, last = false); tap("Condividi", 1.5, desc = true); shot("condividi")
+        tap("Chiudi", 1.0); back(); tap("Inquadra", 1.5, desc = true); shot("inquadra"); back(); back()
+        tap("Libreria"); tap("Aggiungi gioco", 1.5, desc = true); shot("nuovo"); tap("Aggiungi tanti", 1.5); shot("da-foto"); back(); back()
+        tap("Statistiche", 2.0); shot("statistiche"); tap("Impostazioni", 1.5, desc = true); shot("impostazioni")
     }
 }
 @RunWith(RobolectricTestRunner::class) @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], application = BacklogApp::class, qualifiers = "w393dp-h851dp-night-xhdpi") class TelefonoTest : Base("tel")
 @RunWith(RobolectricTestRunner::class) @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], application = BacklogApp::class, qualifiers = "w393dp-h2400dp-notnight-mdpi") class LungaTest : Base("lunga")
+@Config(sdk = [34], application = BacklogApp::class, qualifiers = "w393dp-h1900dp-notnight-mdpi") class LungaTest : Base("lunga")

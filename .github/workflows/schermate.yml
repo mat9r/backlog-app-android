@@ -5,6 +5,22 @@ jobs:
   s:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { t: [TelefonoTest, LungaTest] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:testDebugUnitTest --tests "*${{ matrix.t }}" --no-daemon -q > log.txt 2>&1 || true
+      - run: |
+          echo INIZIO-ESITO
+          grep "^e: " log.txt || true
+          for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A14 "<failure" $f | cut -c1-250; grep "PASSO" $f | cut -c1-500; done || true
+          echo FINE-ESITO
+          for f in app/build/schermate/*.png; do echo "IMG $f"; base64 -w 4000 $f; echo FINEIMG; done || true
+  emulatore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -24,8 +40,13 @@ jobs:
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w it.backlog.app.test/androidx.test.runner.AndroidJUnitRunner > esito.txt 2>&1 || true
             adb logcat -d | grep "PROVA" | sed "s/.*PROVA/PROVA/" >> esito.txt || true
+            adb shell am start -W it.backlog.app/.MainActivity >> esito.txt 2>&1 || true
+            sleep 6
+            adb exec-out screencap -p > app/build/vera.png || true
+            adb logcat -d | grep -A12 "FATAL EXCEPTION" | head -30 >> esito.txt || true
       - if: always()
         run: |
           echo INIZIO-ESITO
           head -80 esito.txt
           echo FINE-ESITO
+          for f in app/build/vera.png; do echo "IMG $f"; base64 -w 4000 $f; echo FINEIMG; done || true

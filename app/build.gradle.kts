@@ -17,6 +17,7 @@ android {
         // Su GitHub Actions ogni compilazione ha un numero nuovo, così Android accetta l'aggiornamento.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         versionName = providers.gradleProperty("versione").get()
     }
 
@@ -70,6 +71,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // lettura del testo nelle foto: il riconoscitore è dentro l'app e lavora senza connessione
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")

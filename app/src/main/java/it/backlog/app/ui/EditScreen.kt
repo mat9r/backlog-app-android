@@ -1,5 +1,6 @@
 package it.backlog.app.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,7 +68,7 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditScreen(vm: MainViewModel, gameId: String?, onGuide: (String) -> Unit = {}, onBack: () -> Unit) {
+fun EditScreen(vm: MainViewModel, gameId: String?, onPhoto: () -> Unit = {}, onBack: () -> Unit) {
     val isNew = gameId == null
     var g by remember { mutableStateOf<Game?>(if (isNew) Game(id = vm.newId(), titolo = "") else null) }
     val all by vm.games.collectAsState()
@@ -79,16 +80,13 @@ fun EditScreen(vm: MainViewModel, gameId: String?, onGuide: (String) -> Unit = {
         if (live != null && cur != null) g = cur.copy(copertinaUrl = live.copertinaUrl ?: cur.copertinaUrl, hltb = live.hltb ?: cur.hltb, stima = cur.stima ?: live.stima, copertinaEsito = live.copertinaEsito)
     }
     var confirmDelete by remember { mutableStateOf(false) }
-    val openMG = rememberMapGenieOpener()
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (isNew) "Nuovo gioco" else "Scheda del gioco") },
+                title = { Text(if (isNew) "Nuovo gioco" else "Modifica") },
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") } },
                 actions = {
-                    if (!isNew) TextButton({ g?.let { openMG(it) } }) { Text("Mappe") }
-                    if (!isNew) TextButton({ onGuide(gameId!!) }) { Text("Guida") }
                     if (!isNew) IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Elimina") }
                     TextButton(
                         enabled = g?.titolo?.isNotBlank() == true,
@@ -104,6 +102,7 @@ fun EditScreen(vm: MainViewModel, gameId: String?, onGuide: (String) -> Unit = {
             Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (isNew) GoRow("Aggiungi tanti giochi con una foto", "Dallo scaffale o da uno screenshot della libreria", onPhoto)
             if (isNew) FinderBlock(vm, cur.piattaforma) { h -> g = applyHit(cur, h) }
             Form(vm, cur, isNew, onCover = { url -> g = g?.copy(copertinaUrl = url, copertinaEsito = "foto tua") }) { g = it }
         }
@@ -282,7 +281,6 @@ private fun Form(vm: MainViewModel, g: Game, isNew: Boolean, onCover: (String) -
             }
         }
     }
-    if (!isNew && g.tuttePiattaforme.any { it == "Switch" || it == "Switch 2" }) UsatoSection(vm, g)
     HorizontalDivider()
     OutlinedTextField(g.copertinaUrl.orEmpty(), { set(g.copy(copertinaUrl = it.trim().ifEmpty { null })) },
         label = { Text("Indirizzo della copertina (facoltativo)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -317,16 +315,16 @@ private fun DateField(label: String, value: String, modifier: Modifier, onChange
 }
 
 @Composable
-private fun UsatoSection(vm: MainViewModel, g: Game) {
+internal fun UsatoSection(vm: MainViewModel, g: Game) {
     val all by vm.usato.collectAsState()
     val running by vm.usatoRunning.collectAsState()
     val r = all[g.id]
     val uri = LocalUriHandler.current
     val busy = g.id in running
-    SectionCard {
+    Box {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Offerte usato", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Offerte", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 OutlinedButton({ vm.searchUsato(g.id) }, enabled = !busy) {
                     if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text(if (r == null) "Cerca usato" else "Aggiorna")
                 }

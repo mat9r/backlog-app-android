@@ -69,10 +69,10 @@ private fun GenCover(title: String, plat: String, small: Boolean) {
 }
 
 @Composable
-fun StatusPill(s: Stato, modifier: Modifier = Modifier) {
+fun StatusPill(s: Stato, modifier: Modifier = Modifier, more: Boolean = false) {
     val c = LocalPalette.current.of(s)
     Text(
-        s.label, color = c.fg, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        if (more) s.label + "  ▾" else s.label, color = c.fg, fontSize = 11.sp, fontWeight = FontWeight.Bold,
         modifier = modifier.clip(RoundedCornerShape(99.dp)).background(c.bg).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
@@ -123,8 +123,8 @@ fun Stars(value: Int, onChange: ((Int) -> Unit)? = null, size: Int = 26) {
 @Composable
 fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)).padding(14.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp)).padding(14.dp),
         contentAlignment = Alignment.TopStart,
     ) { content() }
 }

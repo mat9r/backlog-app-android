@@ -107,6 +107,21 @@ class Repo(private val ctx: Context) {
         get() = prefs.getString("steamId64", null)
         set(v) { prefs.edit().putString("steamId64", v).apply() }
 
+    /** Ha PC Game Pass? Se no, l'app non ne parla. */
+    private val _gamePass = MutableStateFlow(prefs.getBoolean("gamePass", true))
+    val gamePass: StateFlow<Boolean> = _gamePass.asStateFlow()
+    fun setGamePass(on: Boolean) { prefs.edit().putBoolean("gamePass", on).apply(); _gamePass.value = on }
+
+    /** Ore di gioco a settimana per il programma; 0 = lo decide l'app dalle sessioni. */
+    private val _oreSettimana = MutableStateFlow(prefs.getFloat("oreSettimana", 0f))
+    val oreSettimana: StateFlow<Float> = _oreSettimana.asStateFlow()
+    fun setOreSettimana(h: Float) { prefs.edit().putFloat("oreSettimana", h).apply(); _oreSettimana.value = h }
+
+    /** Il nome con cui si firmano le mappe condivise. */
+    var autoreMappe: String
+        get() = prefs.getString("autoreMappe", "") ?: ""
+        set(v) { prefs.edit().putString("autoreMappe", v.trim()).apply() }
+
     var notificati: Set<String>
         get() = prefs.getStringSet("notificati", emptySet()) ?: emptySet()
         set(v) { prefs.edit().putStringSet("notificati", v).apply() }

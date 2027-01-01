@@ -25,6 +25,8 @@ class BacklogApp : Application(), ImageLoaderFactory {
         private set
     lateinit var sessions: SessionManager
         private set
+    lateinit var mercato: it.backlog.app.data.Mercato
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -33,9 +35,11 @@ class BacklogApp : Application(), ImageLoaderFactory {
         offline = OfflineStore(this)
         guide = GuideRepo(this, repo, offline)
         sessions = SessionManager(this, repo, guide)
+        runCatching { androidx.work.WorkManager.initialize(this, androidx.work.Configuration.Builder().build()) }
         runCatching { Updater.scheduleVersionCheck(this) }
         runCatching { Updater.schedule(this) }
         runCatching { Updater.scheduleBackup(this) }
+        runCatching { Updater.scheduleMercato(this) }
     }
 
     /** Copertine: scaricate una volta e tenute in cache sul telefono (fino a 250 MB), così si vedono anche offline. */

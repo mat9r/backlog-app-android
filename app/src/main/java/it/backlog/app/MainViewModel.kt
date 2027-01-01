@@ -1,5 +1,7 @@
 package it.backlog.app
 
+import it.backlog.core.fold
+import it.backlog.core.Catalog
 import it.backlog.core.SteamLibrary
 import android.app.Application
 import android.net.Uri
@@ -226,6 +228,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun bought(id: String) = viewModelScope.launch {
         repo.update(id) { it.copy(wl = false, wlComprato = LocalDate.now().toString(), formato = it.formato.ifEmpty { it.wlFormato }) }
         message = "Segnato come comprato"
+    }
+
+    fun hideUpgrade(id: String) = viewModelScope.launch {
+        val m = (ctx as BacklogApp).mercato
+        m.update { it.copy(upgradeNascosti = it.upgradeNascosti + id) }
+        msg.value = Msg("Non te lo mostro più") { viewModelScope.launch { m.update { it.copy(upgradeNascosti = it.upgradeNascosti - id) } } }
+    }
+
+    /** Titoli del catalogo che possono corrispondere a una scritta letta in una foto: anche con qualche lettera sbagliata. */
+    fun perFoto(cat: Catalog, q: String, plat: String): List<CatalogHit> {
+        val family = if (plat.startsWith("Switch")) setOf("Switch", "Switch 2") else setOf("PC", "Steam Deck")
+        val words = fold(q).split(" ").filter { it.length >= 4 }.sortedByDescending { it.length }
+        // il titolo intero, poi le parole più lunghe una alla volta: se una è letta male si trova con l'altra
+        return (cat.search(q, plat, 8) + words.take(3).flatMap { cat.search(it, plat, 40) }).filter { it.piattaforma in family }.distinctBy { it.titolo + it.piattaforma }
+    }
+
+    /** Aggiunge i giochi riconosciuti in una foto, saltando quelli che ci sono già. */
+    fun addMany(hits: List<CatalogHit>, plat: String, formato: String) = viewModelScope.launch {
+        val have = repo.allGames().associateBy { titleKey(it.titolo) }
+        val now = System.currentTimeMillis()
+        val new = hits.distinctBy { titleKey(it.titolo) }.filter { titleKey(it.titolo) !in have }.mapIndexed { i, h ->
+            Game(newId(), h.titolo, piattaforma = plat, formato = formato, genere = h.genere, anno = h.anno, sviluppatore = h.editore, copertinaUrl = h.img.ifEmpty { null }, steamId = h.steamId, aggiunto = now - i, daCompletare = true)
+        }
+        // quelli che erano in wishlist adesso ci sono: si segnano come comprati
+        val bought = hits.mapNotNull { have[titleKey(it.titolo)] }.filter { it.wl }
+        repo.importAll(new + bought.map { it.copy(wl = false, wlComprato = LocalDate.now().toString(), formato = formato) }, replace = false)
+        if (new.isNotEmpty()) Updater.enrichSoon(ctx)
+        msg.value = Msg(if (new.size + bought.size == 1) "Aggiunto 1 gioco" else "Aggiunti ${new.size + bought.size} giochi") { viewModelScope.launch { new.forEach { repo.delete(it.id) }; repo.importAll(bought, replace = false) } }
     }
 
     fun importBackup(uri: Uri, replace: Boolean) = viewModelScope.launch {

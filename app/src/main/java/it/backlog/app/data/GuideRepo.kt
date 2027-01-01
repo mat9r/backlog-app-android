@@ -2,6 +2,17 @@ package it.backlog.app.data
 
 import android.content.Context
 import android.util.LruCache
+import it.backlog.core.NetError
+import it.backlog.core.Foto
+import it.backlog.core.MappaComune
+import it.backlog.core.MappeComuni
+import it.backlog.core.Percorsi
+import it.backlog.core.Percorso
+import it.backlog.core.RigaFoto
+import it.backlog.core.chiave
+import it.backlog.core.conosce
+import it.backlog.core.segna
+import it.backlog.core.fold
 import it.backlog.core.Game
 import it.backlog.core.GameFilter
 import it.backlog.core.GameIdentity
@@ -314,18 +325,113 @@ class GuideRepo(private val ctx: Context, private val repo: Repo, val offline: O
         return added
     }
 
+    // ---------- percorso guidato ----------
+    data class PercorsoTrovato(val api: String, val wiki: String, val p: Percorsi.Trovato)
+
+    /** Le soluzioni e gli elenchi di missioni delle wiki del gioco, dal più adatto. */
+    suspend fun percorsi(g: Game): List<PercorsoTrovato> = withContext(Dispatchers.IO) {
+        val d = data(g.id).value
+        val apis = (listOfNotNull(d.wikiApi) + d.wikiTrovate).distinct().take(4)
+        var failed = 0
+        val l = apis.flatMap { api ->
+            val r = runCatching {
+                val f = filter(api, g); val name = wiki(api).site().name
+                Percorsi.cerca(wiki(api), titles(g), isOwn(api, g)) { t -> f.isMine(t) }.map { PercorsoTrovato(api, name, it) }
+            }
+            if (r.isFailure) failed++
+            r.getOrDefault(emptyList())
+        }
+        if (l.isEmpty() && apis.isNotEmpty() && failed == apis.size) throw NetError(0, "wiki non raggiungibili")
+        l.sortedByDescending { it.p.punti }.distinctBy { x -> x.p.tappe.map { it.titolo } }.take(6)
+    }
+
+    suspend fun scegliPercorso(gameId: String, t: PercorsoTrovato) = update(gameId) { d ->
+        val n = Percorso(t.p.titolo.substringAfterLast(':').ifBlank { t.p.titolo }, t.p.tappe, t.api, t.p.titolo)
+        // quello che è già spuntato nella checklist vale anche qui
+        val done = d.checklist.filter { c -> c.fatto }.map { c -> fold(c.pagina ?: c.testo) }.toSet()
+        d.copy(percorso = (d.percorso?.aggiornato(n) ?: n).let { p -> p.copy(tappe = p.tappe.map { s -> if (s.chiave in done) s.copy(fatto = true) else s }) })
+    }
+
+    private val stepCache = ConcurrentHashMap<String, Percorsi.Dettagli>()
+    suspend fun tappa(api: String, page: String): Percorsi.Dettagli = withContext(Dispatchers.IO) { stepCache["$api|$page"] ?: Percorsi.dettagli(wiki(api), page).also { stepCache["$api|$page"] = it } }
+
+    /** Segna una cosa fatta ovunque compaia; se non c'era ancora, entra nella checklist nel gruppo [gruppo]. */
+    suspend fun segna(gameId: String, nome: String, fatto: Boolean, gruppo: String? = null) = update(gameId) { d ->
+        val k = fold(nome)
+        val known = d.conosce(nome)
+        val base = if (known || gruppo == null) d else d.copy(checklist = d.checklist + CheckItem(java.util.UUID.randomUUID().toString().take(8), nome, fatto, pagina = nome, gruppo = gruppo))
+        if (k.isEmpty()) base else base.segna(nome, fatto)
+    }
+
+    /** Dove si trova una cosa: la mappa (propria o della wiki) che ha un segnaposto con quel nome. */
+    data class SuMappa(val mia: String?, val api: String?, val titolo: String, val segnaposto: String)
+    suspend fun cercaSuMappa(g: Game, nome: String): SuMappa? = withContext(Dispatchers.IO) {
+        val k = fold(nome.substringBefore('#'))
+        fun hit(l: List<InteractiveMap.Marker>) = l.firstOrNull { fold(it.link.substringBefore('#')) == k || fold(it.title) == k }
+        val d = data(g.id).value
+        d.mappe.firstNotNullOfOrNull { m -> hit(m.segnaposti)?.let { SuMappa(m.id, null, m.nome, it.id) } }?.let { return@withContext it }
+        for (api in (listOfNotNull(d.wikiApi) + d.wikiTrovate).distinct().take(3)) {
+            val l = runCatching { mapList(api, g) }.getOrDefault(emptyList()).filter { it.ofGame }.sortedByDescending { it.markers }.take(8)
+            for (i in l) { val m = runCatching { map(api, i.title) }.getOrNull() ?: continue; hit(m.shown)?.let { return@withContext SuMappa(null, api, i.title, it.id) } }
+        }
+        null
+    }
+
+    // ---------- inquadra lo schermo ----------
+    /** Le pagine del gioco nominate in quello che si è letto sullo schermo: prima quelle già note, poi la ricerca nella wiki. */
+    suspend fun riconosci(g: Game, righe: List<RigaFoto>): List<Foto.Trovato> = withContext(Dispatchers.IO) {
+        val d = data(g.id).value
+        val api = d.wikiApi
+        val names = d.checklist.mapNotNull { it.pagina } + d.recenti.map { it.substringBefore('#') } + d.salvate + d.percorso?.tappe.orEmpty().mapNotNull { it.pagina?.substringBefore('#') } +
+            d.mappe.flatMap { it.segnaposti }.map { m -> m.link.ifEmpty { m.title } } +
+            (if (api == null) emptyList() else runCatching { wikiHome(api, g).cards.flatMap { c -> c.entries }.filter { !it.category }.map { it.target } }.getOrDefault(emptyList()))
+        val local = Foto.conosciuti(righe, names.filter { !it.startsWith("http") })
+        val web = if (api == null) emptyList() else Foto.nellaWiki(net, wiki(api), righe) { l -> runCatching { filter(api, g).split(l) { it }.shown }.getOrDefault(l) }
+        (local + web).sortedByDescending { it.punti }.distinctBy { fold(it.nome) }.take(10)
+    }
+
+    // ---------- mappe della comunità ----------
+    val comuni = MappeComuni(net)
+    private var comuniElenco: List<MappeComuni.Voce>? = null
+    suspend fun mappeComuni(force: Boolean = false): List<MappeComuni.Voce> = withContext(Dispatchers.IO) { comuniElenco?.takeIf { !force } ?: comuni.elenco().also { comuniElenco = it } }
+
+    /** Aggiunge alle proprie una mappa ricevuta (dalla raccolta o da un file). -> il suo id */
+    suspend fun aggiungiComune(gameId: String, m: MappaComune): String = withContext(Dispatchers.IO) {
+        val id = "m" + java.util.UUID.randomUUID().toString().replace("-", "").take(10)
+        val img = if (m.immagineUrl.isNotEmpty()) MapImages.download(ctx, net.client, m.immagineUrl, id)
+        else File(MapImages.dir(ctx), "$id.jpg").let { f -> f.writeBytes(android.util.Base64.decode(m.immagineDati, android.util.Base64.DEFAULT)); "file://" + f.absolutePath }
+        // un file rovinato non deve lasciare una mappa che non si apre
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(img.removePrefix("file://"), o)
+        if (o.outWidth <= 0) { MapImages.delete(img); error("immagine non valida") }
+        update(gameId) { d -> d.copy(mappe = d.mappe + m.personale(id, img)) }
+        id
+    }
+
+    /** Il file da condividere: l'immagine propria si riduce, quella della wiki resta un indirizzo. */
+    suspend fun fileMappa(gameId: String, gioco: String, pm: PersonalMap, autore: String, note: String): File = withContext(Dispatchers.IO) {
+        val dati = if (pm.fonte.startsWith("http")) "" else {
+            val b = Lettore.carica(ctx, android.net.Uri.parse(pm.immagine), 2048)
+            val o = java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, o)
+            android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP)
+        }
+        val m = MappaComune.da(pm, gioco, autore, note, dati)
+        val dir = File(ctx.cacheDir, "mappe").apply { mkdirs() }; dir.listFiles()?.forEach { it.delete() }
+        File(dir, m.nomeFile).apply { writeText(JSON.encodeToString(MappaComune.serializer(), m)) }
+    }
+
     // ---------- mappe personali ----------
     suspend fun wikiMapImages(api: String, g: Game): List<MediaWiki.WikiImage> = withContext(Dispatchers.IO) { gameMapImages(api, g) }
 
     /** Crea una mappa personale. [image] è uno screenshot della galleria oppure l'immagine della wiki da scaricare. */
-    suspend fun createMap(gameId: String, name: String, fromGallery: android.net.Uri?, fromWiki: String?): PersonalMap {
+    suspend fun createMap(gameId: String, name: String, fromGallery: android.net.Uri?, fromWiki: String?, origin: String? = null): PersonalMap {
         val id = "m" + java.util.UUID.randomUUID().toString().replace("-", "").take(10)
         val file = when {
             fromGallery != null -> MapImages.fromUri(ctx, fromGallery, id)
             fromWiki != null -> MapImages.download(ctx, net.client, fromWiki, id)
             else -> error("nessuna immagine")
         }
-        val pm = PersonalMap(id, name.ifBlank { "Mappa" }, file, fonte = fromWiki ?: "galleria")
+        val pm = PersonalMap(id, name.ifBlank { "Mappa" }, file, fonte = fromWiki ?: origin ?: "galleria")
         update(gameId) { it.copy(mappe = it.mappe + pm) }
         return pm
     }

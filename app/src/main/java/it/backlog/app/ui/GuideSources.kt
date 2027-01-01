@@ -235,7 +235,7 @@ private fun OfflineCard(g: Game, api: String, siteName: String?) {
                 TextButton({ open = !open }) { Text(if (open) "Chiudi" else "Scarica…") }
             }
             if (dl != null && dl.running) {
-                LinearProgressIndicator(progress = { if (dl.total > 0) dl.done / dl.total.toFloat() else 0f }, modifier = Modifier.fillMaxWidth())
+                Bar(if (dl.total > 0) dl.done / dl.total.toFloat() else 0f, Modifier.fillMaxWidth())
                 Hint(if (dl.total > 0) "Scarico: ${dl.done} di ${dl.total} pagine (anche ad app chiusa, solo con Wi-Fi)" else "Preparo l'elenco delle pagine…")
                 OutlinedButton({ WikiDownloadWorker.stop(ctx, api); store.setDownload(api, dl.copy(running = false)) }) { Text("Ferma") }
             } else if (dl != null) {

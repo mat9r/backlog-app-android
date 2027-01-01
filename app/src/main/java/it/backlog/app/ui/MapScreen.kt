@@ -1,5 +1,19 @@
 package it.backlog.app.ui
 
+import it.backlog.core.giaFatti
+import it.backlog.core.segna
+import it.backlog.core.conosce
+import it.backlog.core.unico
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -99,7 +113,7 @@ sealed interface MapSource {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit, onPage: (String) -> Unit, onPersonalMap: (String) -> Unit = {}) {
+fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit, onPage: (String) -> Unit, onPersonalMap: (String) -> Unit = {}, select: String? = null) {
     val ctx = LocalContext.current
     val guide = (ctx.applicationContext as BacklogApp).guide
     val data by guide.data(gameId).collectAsState()
@@ -149,7 +163,8 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
     val found = data.trovati[foundKey].orEmpty().toSet()
     var hidden by remember { mutableStateOf(setOf<String>()) }
     var hideFound by remember { mutableStateOf(false) }
-    var selId by remember { mutableStateOf<String?>(null) }
+    var selId by remember { mutableStateOf(select) }
+    var sharing by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var editing by remember { mutableStateOf<InteractiveMap.Marker?>(null) }
     var newCat by remember { mutableStateOf(false) }
@@ -159,10 +174,21 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
     val sel = m?.markers?.firstOrNull { it.id == selId }
 
     fun toggleFound(id: String) = scope.launch {
+        val all = m?.markers.orEmpty()
+        val key = all.firstOrNull { it.id == id }?.let { k -> listOf(k.link.substringBefore('#'), k.title).firstOrNull { n -> n.isNotEmpty() && all.unico(n) == id } }
         guide.update(gameId) { d ->
             val l = d.trovati[foundKey].orEmpty()
-            d.copy(trovati = d.trovati + (foundKey to if (id in l) l - id else l + id))
+            val on = id !in l
+            val next = d.copy(trovati = d.trovati + (foundKey to if (on) l + id else l - id))
+            // la stessa cosa nel percorso o nella checklist si spunta insieme
+            if (key != null && next.conosce(key)) next.segna(key, on) else next
         }
+    }
+    // quello che è già fatto nel percorso o nella checklist compare trovato anche qui
+    LaunchedEffect(foundKey, m?.markers?.size, data.percorso, data.checklist) {
+        val all = m?.markers ?: return@LaunchedEffect
+        val add = data.giaFatti(all).filter { it !in found }
+        if (add.isNotEmpty()) guide.update(gameId) { d -> d.copy(trovati = d.trovati + (foundKey to (d.trovati[foundKey].orEmpty() + add).distinct())) }
     }
     fun editMap(f: (PersonalMap) -> PersonalMap) { val pm = personal ?: return; scope.launch { guide.updateMap(gameId, pm.id, f) } }
 
@@ -173,6 +199,7 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
             actions = {
                 if (source is MapSource.Wiki && m != null && img != null) TextButton({ copying = true }) { Text("Copia") }
                 if (personal != null) {
+                    IconButton({ sharing = true }) { Icon(Icons.Filled.Share, "Condividi") }
                     IconButton({ rename = true }) { Icon(Icons.Filled.Edit, "Rinomina") }
                     IconButton({ confirmDelete = true }) { Icon(Icons.Filled.Delete, "Elimina mappa") }
                 }
@@ -215,21 +242,24 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
                 if (personal != null) FilterChip(false, { newCat = true }, label = { Text("+ Categoria") })
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                MapCanvas(m, bmp, visible, found, cats, onMarker = { selId = it.id }, onLongPress = if (personal != null) { fx: Double, fy: Double -> adding = fx to fy } else null)
+                MapCanvas(m, bmp, visible, found, cats, selected = sel, focus = select, onMarker = { selId = it.id }, onLongPress = if (personal != null) { fx: Double, fy: Double -> adding = fx to fy } else null)
                 Text(
                     "${onMap.count { it.id in found }}/${onMap.size} trovati · " + if (personal != null) "tieni premuto per aggiungere un segnaposto" else "due dita per lo zoom, doppio tocco per avvicinare",
                     fontSize = 11.sp, color = Color.White,
                     modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x990F1118)).padding(horizontal = 8.dp, vertical = 3.dp),
                 )
-                sel?.let { mk ->
+                // la scheda del segnaposto sale dal basso e resta disegnata mentre scende
+                var last by remember { mutableStateOf<InteractiveMap.Marker?>(null) }
+                LaunchedEffect(sel) { if (sel != null) last = sel }
+                androidx.compose.animation.AnimatedVisibility(sel != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut()) { (sel ?: last)?.let { mk ->
                     MarkerCard(
                         mk, cats[mk.category], mk.id in found, api, guide, editable = personal != null,
                         onClose = { selId = null }, onFound = { toggleFound(mk.id) }, onPage = onPage,
                         onEdit = { editing = mk },
                         onDelete = { selId = null; editMap { pm -> pm.copy(segnaposti = pm.segnaposti.filter { it.id != mk.id }) } },
-                        modifier = Modifier.align(Alignment.BottomCenter),
+                        modifier = Modifier,
                     )
-                }
+                } }
             }
             Text(
                 if (personal?.origine != null) "Copiata da ${personal.origine} (licenza della wiki, di solito CC BY-SA), con le tue modifiche"
@@ -251,6 +281,7 @@ fun MapScreen(gameId: String, api: String, source: MapSource, onBack: () -> Unit
     // ---------- finestre delle mappe personali ----------
     val pm = personal
     if (pm != null) {
+        if (sharing) ShareMapDialog(gameId, pm) { sharing = false }
         adding?.let { (fx, fy) ->
             MarkerDialog(null, pm.categorie, onDismiss = { adding = null }) { title, cat, note ->
                 val mk = InteractiveMap.Marker("p" + UUID.randomUUID().toString().take(8), cat, fx, fy, title, note)
@@ -383,7 +414,7 @@ private fun CategoryDialog(onDismiss: () -> Unit, onSave: (String, String) -> Un
 @Composable
 private fun MapCanvas(
     m: InteractiveMap, bmp: ImageBitmap, markers: List<InteractiveMap.Marker>, found: Set<String>,
-    cats: Map<String, InteractiveMap.Category>, onMarker: (InteractiveMap.Marker) -> Unit,
+    cats: Map<String, InteractiveMap.Category>, selected: InteractiveMap.Marker?, focus: String?, onMarker: (InteractiveMap.Marker) -> Unit,
     onLongPress: ((Double, Double) -> Unit)?,
 ) {
     val dens = LocalDensity.current
@@ -401,6 +432,14 @@ private fun MapCanvas(
             offset = (offset - c) * (ns / scale) + c
             scale = ns
         }
+        // chi arriva da "Sulla mappa" trova il segnaposto già al centro, avvicinandosi piano
+        LaunchedEffect(focus, bmp, vw, vh) {
+            val mk = m.markers.firstOrNull { it.id == focus } ?: return@LaunchedEffect
+            val s0 = scale; val o0 = offset; val s1 = fit * 4
+            val o1 = Offset((vw / 2 - m.fx(mk) * bmp.width * s1).toFloat(), (vh * 0.38 - m.fy(mk) * bmp.height * s1).toFloat())
+            animate(0f, 1f, animationSpec = tween(700, 150, FastOutSlowInEasing)) { k, _ -> scale = s0 + (s1 - s0) * k; offset = o0 + (o1 - o0) * k }
+        }
+        val pulse by animateFloatAsState(if (selected != null) 1f else 0f, spring(0.45f, 300f), label = "scelto")
         Canvas(
             Modifier.fillMaxSize()
                 .pointerInput(bmp) { detectTransformGestures { c, pan, z, _ -> zoomAt(c, z); offset += pan } }
@@ -430,6 +469,7 @@ private fun MapCanvas(
                 val got = mk.id in found
                 drawCircle(if (got) c.copy(alpha = .35f) else c, r, p)
                 drawCircle(if (got) Color.White.copy(alpha = .5f) else Color.White, r, p, style = Stroke(ring))
+                if (mk.id == selected?.id) { drawCircle(c.copy(alpha = .28f), r * (1f + 1.5f * pulse), p); drawCircle(Color.White, r * (1f + 0.7f * pulse), p, style = Stroke(ring * 1.5f)) }
             }
         }
     }

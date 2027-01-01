@@ -1,5 +1,7 @@
 package it.backlog.app.ui
 
+import it.backlog.app.data.GuideRepo
+import it.backlog.core.segna
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,16 +76,16 @@ private const val SUB_STEAM = "obiettivi"
 
 /** "Progressi": in una pagina checklist, segnaposti trovati, diario e obiettivi Steam; ognuno si apre per intero ([sub]). */
 @Composable
-internal fun ProgressTab(g: Game, data: GuideData, sub: String, onSub: (String) -> Unit, onPage: (String, String) -> Unit) {
+internal fun ProgressTab(g: Game, data: GuideData, sub: String, onSub: (String) -> Unit, onPage: (String, String) -> Unit, onSpot: (GuideRepo.SuMappa) -> Unit) {
     BackHandler(enabled = sub.isNotEmpty()) { onSub("") }
     if (sub.isEmpty()) { ProgressHome(g, data, onSub, onPage); return }
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 4.dp)) {
             IconButton({ onSub("") }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Torna a Progressi") }
-            Heading(when (sub) { SUB_CHECKLIST -> "Checklist"; SUB_DIARY -> "Diario"; else -> "Obiettivi Steam" })
+            Heading(when (sub) { SUB_PATH -> "Percorso"; SUB_CHECKLIST -> "Checklist"; SUB_DIARY -> "Diario"; else -> "Obiettivi Steam" })
         }
         Box(Modifier.weight(1f)) {
-            when (sub) { SUB_CHECKLIST -> ChecklistPage(g, data, onPage); SUB_DIARY -> DiaryPage(g, data); else -> SteamPage(g) }
+            when (sub) { SUB_PATH -> PathPage(g, data, onPage, onSpot); SUB_CHECKLIST -> ChecklistPage(g, data, onPage); SUB_DIARY -> DiaryPage(g, data); else -> SteamPage(g) }
         }
     }
 }
@@ -93,6 +95,16 @@ private fun ProgressHome(g: Game, data: GuideData, onSub: (String) -> Unit, onPa
     var adding by rememberSaveable { mutableStateOf(false) }
     var noting by remember { mutableStateOf(false) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = "path") {
+            val p = data.percorso
+            if (p == null || data.wikiApi == null && p.tappe.isEmpty()) GoRow("Percorso guidato", "Una tappa alla volta, con quello da non perdere") { onSub(SUB_PATH) }
+            else SectionCard(Modifier.tap { onSub(SUB_PATH) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Heading("Percorso"); Hint("${p.fatte} di ${p.tappe.size} tappe" + (p.attuale?.let { " · sei a ${it.titolo}" } ?: ""))
+                    Bar(if (p.tappe.isEmpty()) 0f else p.fatte / p.tappe.size.toFloat())
+                }
+            }
+        }
         item(key = "check") {
             val done = data.checklist.count { it.fatto }
             SectionCard {
@@ -105,7 +117,7 @@ private fun ProgressHome(g: Game, data: GuideData, onSub: (String) -> Unit, onPa
                         FilledTonalButton({ adding = !adding }) { Text(if (adding) "Chiudi" else "+ Voce") }
                     }
                     if (adding) AddCheck(g.id)
-                    if (data.checklist.isNotEmpty()) LinearProgressIndicator(progress = { done / data.checklist.size.toFloat() }, modifier = Modifier.fillMaxWidth())
+                    if (data.checklist.isNotEmpty()) Bar(done / data.checklist.size.toFloat(), Modifier.fillMaxWidth())
                     data.checklist.filter { !it.fatto }.take(4).forEach { c -> CheckRow(g.id, c, data.wikiApi, onPage) }
                     val groups = data.checklist.filter { it.gruppo != null }.groupBy { it.gruppo }
                     if (groups.isNotEmpty()) Hint(groups.entries.joinToString(" · ") { (n, l) -> "$n ${l.count { it.fatto }}/${l.size}" })
@@ -121,7 +133,7 @@ private fun ProgressHome(g: Game, data: GuideData, onSub: (String) -> Unit, onPa
                     Heading("Trovati sulle mappe")
                     found.forEach { f ->
                         Hint(f.name + ": " + if (f.total > 0) "${f.found} di ${f.total}" else "${f.found}")
-                        if (f.total > 0) LinearProgressIndicator(progress = { f.found / f.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                        if (f.total > 0) Bar(f.found / f.total.toFloat(), Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -171,7 +183,7 @@ internal fun CheckRow(gameId: String, c: CheckItem, api: String?, onPage: (Strin
     val app = LocalContext.current.applicationContext as BacklogApp
     val scope = rememberCoroutineScope()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(c.fatto, { v -> scope.launch { app.guide.update(gameId) { d -> d.copy(checklist = d.checklist.map { if (it.id == c.id) it.copy(fatto = v) else it }) } } })
+        Checkbox(c.fatto, { v -> scope.launch { app.guide.update(gameId) { d -> d.copy(checklist = d.checklist.map { if (it.id == c.id) it.copy(fatto = v) else it }).segna(c.pagina ?: c.testo, v) } } })
         val pg = c.pagina
         Text(
             c.testo, modifier = Modifier.weight(1f).then(if (pg != null && api != null) Modifier.clickable { onPage(api, pg) } else Modifier),
@@ -202,7 +214,7 @@ private fun ChecklistPage(g: Game, data: GuideData, onPage: (String, String) -> 
                     TextButton({ collapsed = if (group in collapsed) collapsed - group else collapsed + group }) { Text(if (group in collapsed) "Mostra" else "Nascondi") }
                     TextButton({ scope.launch { guide.update(g.id) { d -> d.copy(checklist = d.checklist.filter { it.gruppo != group }) } } }) { Text("Togli", color = LocalPalette.current.danger) }
                 }
-                LinearProgressIndicator(progress = { list.count { it.fatto } / list.size.coerceAtLeast(1).toFloat() }, modifier = Modifier.fillMaxWidth())
+                Bar(list.count { it.fatto } / list.size.coerceAtLeast(1).toFloat(), Modifier.fillMaxWidth())
             }
             if (group == null || group !in collapsed) items(list, key = { "c" + it.id }) { c ->
                 CheckRow(g.id, c, data.wikiApi, onPage, delete = true)
@@ -248,7 +260,7 @@ private fun SteamPage(g: Game) {
                 val a = ach!!
                 item {
                     val pct = a.count { it.unlocked } * 100 / maxOf(1, a.size)
-                    LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+                    Bar(pct / 100f, Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Hint("$pct% completato")
                         Spacer(Modifier.weight(1f))

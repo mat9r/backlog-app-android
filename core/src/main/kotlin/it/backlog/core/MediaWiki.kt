@@ -186,6 +186,14 @@ class MediaWiki(private val net: Net, val api: String) {
         return out
     }
 
+    /** Come si chiama questa pagina nella wiki di un'altra lingua ("en"); null se non c'è il collegamento. */
+    fun altraLingua(title: String, lang: String): String? {
+        val o = call("action=query&redirects=1&prop=langlinks&lllang=$lang&lllimit=1&titles=" + NintendoEu.enc(title))
+        val p = ((o["query"] as? JsonObject)?.get("pages") as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+        val l = (p["langlinks"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
+        return l.s("title").ifEmpty { l.s("*") }.ifEmpty { null }
+    }
+
     /** Testo di più pagine insieme: titolo -> contenuto. Quelle troppo grandi arrivano nelle risposte successive. */
     fun contents(titles: List<String>): Map<String, String> {
         val out = HashMap<String, String>()

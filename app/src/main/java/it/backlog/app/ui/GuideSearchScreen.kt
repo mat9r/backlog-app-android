@@ -1,5 +1,6 @@
 package it.backlog.app.ui
 
+import it.backlog.core.segna
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,18 +56,18 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GuideSearchScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) -> Unit, onPersonalMap: (String) -> Unit) {
+fun GuideSearchScreen(gameId: String, query: String = "", onBack: () -> Unit, onPage: (String, String) -> Unit, onPersonalMap: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as BacklogApp
     val guide = app.guide
     val data by guide.data(gameId).collectAsState()
     val scope = rememberCoroutineScope()
-    var q by remember { mutableStateOf("") }
+    var q by remember { mutableStateOf(query) }
     var online by remember { mutableStateOf<GameFilter.Split<MediaWiki.SearchHit>?>(null) }
     var saved by remember { mutableStateOf<List<String>>(emptyList()) }
     var otherHits by remember(q) { mutableStateOf(false) }
     var onlineBusy by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { if (query.isEmpty()) runCatching { focus.requestFocus() } }
     val api = data.wikiApi
     val fq = fold(q)
     LaunchedEffect(q, api) {
@@ -101,7 +102,7 @@ fun GuideSearchScreen(gameId: String, onBack: () -> Unit, onPage: (String, Strin
                 header("Checklist", checks.size)
                 items(checks, key = { "c" + it.id }) { c ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(c.fatto, { v -> scope.launch { guide.update(gameId) { d -> d.copy(checklist = d.checklist.map { if (it.id == c.id) it.copy(fatto = v) else it }) } } })
+                        Checkbox(c.fatto, { v -> scope.launch { guide.update(gameId) { d -> d.copy(checklist = d.checklist.map { if (it.id == c.id) it.copy(fatto = v) else it }).segna(c.pagina ?: c.testo, v) } } })
                         val pg = c.pagina
                         Column(Modifier.weight(1f).then(if (pg != null && api != null) Modifier.clickable { onPage(api, pg) } else Modifier)) {
                             Text(c.testo)
@@ -152,7 +153,7 @@ fun GuideSearchScreen(gameId: String, onBack: () -> Unit, onPage: (String, Strin
 
 @Composable
 private fun PageRowSimple(title: String, sub: String?, onClick: () -> Unit) {
-    SectionCard(Modifier.clickable(onClick = onClick)) {
+    SectionCard(Modifier.tap(onClick = onClick)) {
         Column {
             Text(title, fontWeight = FontWeight.SemiBold)
             sub?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }

@@ -148,14 +148,15 @@ internal fun MapsTab(
     val grid = ((if (showMine) mine else emptyList()) + (if (showWiki) wiki + (if (otherMaps) others else emptyList()) else emptyList())).filter { it.key != recent?.key }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Choices(listOf("Tutte", "Le mie", "Wiki", "Siti", "Offline"), filter) { filter = it } }
+        item { Choices(listOf("Tutte", "Le mie", "Wiki", "Siti", "Offline", "Comunità"), filter) { filter = it } }
         createErr?.let { m -> item { Text(m, color = LocalPalette.current.danger, fontSize = 13.sp) } }
         if (creating) item { Loading("Creo la mappa…") }
+        if (filter == COMMUNITY) { item(key = "comunita") { CommunityMaps(g, data, onPersonalMap) }; return@LazyColumn }
         // ---- l'ultima usata, in grande
         if (recent != null) {
             item { Heading("Usata di recente") }
             item(key = "recent") {
-                SectionCard(Modifier.clickable {
+                SectionCard(Modifier.tap {
                     when (recent.tipo) { MappaRecente.MIA -> onPersonalMap(recent.id); MappaRecente.WIKI -> recent.api?.let { onMap(it, recent.id) }; else -> uri.openUri(recent.id) }
                 }) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -170,7 +171,7 @@ internal fun MapsTab(
         items(grid.chunked(2), key = { it[0].key }) { row ->
             Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { m ->
-                    SectionCard(Modifier.weight(1f).fillMaxHeight().clickable(onClick = m.open)) {
+                    SectionCard(Modifier.weight(1f).fillMaxHeight().tap(onClick = m.open)) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             MapThumb(m.image, Modifier.fillMaxWidth().height(92.dp))
                             Text(m.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
@@ -211,7 +212,7 @@ internal fun MapsTab(
                     Hint("L'immagine della zona salvata, con i segnalini che si vedevano. \"+ Segnaposti\" ne fa una mappa tua.")
                     SavedWebList(saved, onPins = { w, f ->
                         scope.launch {
-                            runCatching { guide.createMap(g.id, w.title.take(60), android.net.Uri.fromFile(java.io.File(f)), null) }
+                            runCatching { guide.createMap(g.id, w.title.take(60), android.net.Uri.fromFile(java.io.File(f)), null, "pagina:" + w.url.substringAfter("://").substringBefore('/')) }
                                 .onSuccess { onPersonalMap(it.id) }
                                 .onFailure { android.widget.Toast.makeText(ctx, "Non riesco a usare questa immagine.", android.widget.Toast.LENGTH_LONG).show() }
                         }
@@ -267,6 +268,7 @@ private const val MINE = 1
 private const val WIKI = 2
 private const val SITES = 3
 private const val OFFLINE = 4
+private const val COMMUNITY = 5
 
 private class MapItem(val key: String, val name: String, val sub: String, val image: String?, val open: () -> Unit)
 

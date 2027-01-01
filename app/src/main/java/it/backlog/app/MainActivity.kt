@@ -1,5 +1,20 @@
 package it.backlog.app
 
+import it.backlog.app.ui.SummaryScreen
+import it.backlog.app.ui.RegistaScreen
+import it.backlog.app.ui.Nav
+import it.backlog.app.ui.MercatoScreen
+import it.backlog.app.ui.LocalShared
+import it.backlog.app.ui.LocalScreen
+import it.backlog.app.ui.InquadraScreen
+import it.backlog.app.ui.FotoGiochiScreen
+import it.backlog.app.data.GuideRepo
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -95,7 +110,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** schermate legate a un gioco (il suo id è nell'argomento "id") */
-private val GAME_ROUTES = setOf("gioco", "guida", "cerca", "categoria", "wiki", "mappa", "mappamia")
+private val GAME_ROUTES = setOf("gioco", "scheda", "inquadra", "guida", "cerca", "categoria", "wiki", "mappa", "mappamia")
 
 private data class Tab(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 private val TABS = listOf(
@@ -131,14 +146,25 @@ private fun App(vm: MainViewModel = viewModel()) {
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides uriHandler) {
-    NavHost(nav, startDestination = "main") {
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    SharedTransitionLayout(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { androidx.compose.runtime.CompositionLocalProvider(LocalShared provides this) {
+    NavHost(nav, startDestination = "main", enterTransition = { Nav.enter }, exitTransition = { Nav.exit }, popEnterTransition = { Nav.popEnter }, popExitTransition = { Nav.popExit }) {
         composable("web?u={u}&g={g}", arguments = listOf("u", "g").map { k -> navArgument(k) { type = NavType.StringType; defaultValue = "" } }) { e ->
             WebScreen(e.arguments?.getString("u").orEmpty(), e.arguments?.getString("g")?.ifEmpty { null }) { nav.popBackStack() }
         }
-        composable("main") { Main(vm, nav) }
-        composable("gioco/nuovo") { EditScreen(vm, null) { nav.popBackStack() } }
+        composable("main") { androidx.compose.runtime.CompositionLocalProvider(LocalScreen provides this) { Main(vm, nav) } }
+        composable("gioco/nuovo") { EditScreen(vm, null, onPhoto = { nav.navigate("foto") }) { nav.popBackStack() } }
+        composable("foto") { FotoGiochiScreen(vm) { nav.popBackStack("main", false) } }
+        composable("programma") { RegistaScreen(vm, { nav.popBackStack() }) { id -> nav.navigate("scheda/$id") } }
+        composable("occasioni") { MercatoScreen(vm, { nav.popBackStack() }) { id -> nav.navigate("scheda/$id") } }
+        composable("scheda/{id}?da={da}", arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("da") { type = NavType.StringType; defaultValue = "" })) { e ->
+            val id = e.arguments?.getString("id").orEmpty()
+            androidx.compose.runtime.CompositionLocalProvider(LocalScreen provides this) {
+                SummaryScreen(vm, id, e.arguments?.getString("da")?.ifEmpty { null }, onBack = { nav.popBackStack() }, onEdit = { nav.navigate("gioco/$id") }, onGuide = { t -> nav.navigate("guida/$id?tab=$t") })
+            }
+        }
         composable("gioco/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
-            EditScreen(vm, e.arguments?.getString("id"), onGuide = { id -> nav.navigate("guida/$id?tab=${GuideTabs.READ}") }) { nav.popBackStack() }
+            EditScreen(vm, e.arguments?.getString("id")) { nav.popBackStack() }
         }
         // ---------- guida del gioco ----------
         fun wikiRoute(id: String, api: String, t: String) = "wiki/$id?api=${Uri.encode(api)}&t=${Uri.encode(t)}"
@@ -148,10 +174,15 @@ private fun App(vm: MainViewModel = viewModel()) {
             navArgument("api") { type = NavType.StringType; defaultValue = "" },
             navArgument("t") { type = NavType.StringType; defaultValue = "" },
         )
-        composable("cerca/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+        fun spot(id: String, s: GuideRepo.SuMappa) { if (s.mia != null) nav.navigate("mappamia/$id?m=${Uri.encode(s.mia)}&s=${Uri.encode(s.segnaposto)}") else if (s.api != null) nav.navigate(mapRoute(id, s.api, s.titolo) + "&s=${Uri.encode(s.segnaposto)}") }
+        composable("inquadra/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
+            val id = e.arguments?.getString("id").orEmpty()
+            InquadraScreen(id, { nav.popBackStack() }, { a, t -> nav.navigate(wikiRoute(id, a, t)) }) { q -> nav.navigate("cerca/$id?q=${Uri.encode(q)}") }
+        }
+        composable("cerca/{id}?q={q}", arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("q") { type = NavType.StringType; defaultValue = "" })) { e ->
             val id = e.arguments?.getString("id").orEmpty()
             GuideSearchScreen(
-                id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) },
+                id, e.arguments?.getString("q").orEmpty(), onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) },
                 onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") },
             )
         }
@@ -159,7 +190,7 @@ private fun App(vm: MainViewModel = viewModel()) {
             val id = e.arguments?.getString("id").orEmpty()
             GuideScreen(
                 startTab = e.arguments?.getInt("tab") ?: 0,
-                onSearch = { nav.navigate("cerca/$id") }, onOpenGame = { nav.navigate("gioco/$id") },
+                onSearch = { nav.navigate("cerca/$id") }, onFrame = { nav.navigate("inquadra/$id") }, onSpot = { s -> spot(id, s) }, onOpenGame = { nav.navigate("scheda/$id") },
                 gameId = id, onBack = { nav.popBackStack() }, onPage = { a, t -> nav.navigate(wikiRoute(id, a, t)) },
                 onMap = { a, t -> nav.navigate(mapRoute(id, a, t)) },
                 onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") },
@@ -185,19 +216,20 @@ private fun App(vm: MainViewModel = viewModel()) {
             val id = e.arguments?.getString("id").orEmpty(); val api = e.arguments?.getString("api").orEmpty()
             WikiPageScreen(id, api, e.arguments?.getString("t").orEmpty(), onBack = { nav.popBackStack() }, onPage = { t -> nav.navigate(wikiRoute(id, api, t)) })
         }
-        composable("mappa/{id}?api={api}&t={t}", arguments = guideArgs) { e ->
+        composable("mappa/{id}?api={api}&t={t}&s={s}", arguments = guideArgs + navArgument("s") { type = NavType.StringType; defaultValue = "" }) { e ->
             val id = e.arguments?.getString("id").orEmpty(); val api = e.arguments?.getString("api").orEmpty()
             MapScreen(id, api, MapSource.Wiki(e.arguments?.getString("t").orEmpty()), onBack = { nav.popBackStack() }, onPage = { t -> nav.navigate(wikiRoute(id, api, t)) },
-                onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") })
+                onPersonalMap = { m -> nav.navigate("mappamia/$id?m=${Uri.encode(m)}") }, select = e.arguments?.getString("s")?.ifEmpty { null })
         }
-        composable("mappamia/{id}?m={m}", arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("m") { type = NavType.StringType; defaultValue = "" })) { e ->
+        composable("mappamia/{id}?m={m}&s={s}", arguments = listOf(navArgument("s") { type = NavType.StringType; defaultValue = "" }, navArgument("id") { type = NavType.StringType }, navArgument("m") { type = NavType.StringType; defaultValue = "" })) { e ->
             val id = e.arguments?.getString("id").orEmpty()
             // una mappa copiata resta legata alla sua wiki
             val gd = app.guide.data(id).value
             val api = gd.mappe.firstOrNull { it.id == e.arguments?.getString("m") }?.wiki ?: gd.wikiApi.orEmpty()
-            MapScreen(id, api, MapSource.Personal(e.arguments?.getString("m").orEmpty()), onBack = { nav.popBackStack() }, onPage = { t -> if (api.isNotEmpty()) nav.navigate(wikiRoute(id, api, t)) })
+            MapScreen(id, api, MapSource.Personal(e.arguments?.getString("m").orEmpty()), onBack = { nav.popBackStack() }, onPage = { t -> if (api.isNotEmpty()) nav.navigate(wikiRoute(id, api, t)) }, select = e.arguments?.getString("s")?.ifEmpty { null })
         }
     }
+    } }
     }
 }
 
@@ -229,7 +261,8 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
         if (r == SnackbarResult.ActionPerformed) m.undo?.invoke()
         if (vm.msg.value === m) vm.msg.value = null
     }
-    val open: (String) -> Unit = { id -> root.navigate("gioco/$id") }
+    val open: (String) -> Unit = { id -> root.navigate("scheda/$id") }
+    val openFrom: (String) -> (String) -> Unit = { da -> { id -> root.navigate("scheda/$id?da=$da") } }
     var selected by remember { mutableStateOf<Set<String>?>(null) }
     var visible by remember { mutableStateOf<List<String>>(emptyList()) }
     var picking by remember { mutableStateOf(false) }
@@ -285,15 +318,15 @@ private fun Main(vm: MainViewModel, root: NavHostController) {
             onStart = { g -> vm.setStato(g.id, "in-corso"); vm.message = "Buon divertimento con ${g.titolo}!"; picking = false },
             onOpen = { g -> picking = false; open(g.id) },
         )
-        NavHost(tabs, startDestination = "libreria") {
+        NavHost(tabs, startDestination = "libreria", enterTransition = { Nav.tabIn }, exitTransition = { Nav.tabOut }, popEnterTransition = { Nav.tabIn }, popExitTransition = { Nav.tabOut }) {
             composable("ingioco") {
                 PlayingScreen(
-                    games, onGuide = { id -> root.navigate("guida/$id") }, onOpenGame = open, contentPadding = pad,
+                    games, onGuide = { id -> root.navigate("guida/$id") }, onOpenGame = openFrom("gio"), onPlan = { root.navigate("programma") }, contentPadding = pad,
                 )
             }
-            composable("libreria") { LibraryScreen(games, enriching, open, { id -> root.navigate("guida/$id?tab=${GuideTabs.READ}") }, selected, { selected = it?.takeIf { s -> s.isNotEmpty() } }, { visible = it }, pad) }
+            composable("libreria") { LibraryScreen(games, enriching, openFrom("lib"), { id -> root.navigate("guida/$id?tab=${GuideTabs.READ}") }, selected, { selected = it?.takeIf { s -> s.isNotEmpty() } }, { visible = it }, pad) }
             composable("uscite") { ReleasesScreen(uscite, games, updating, vm::updateNow, { u, w -> vm.addFromRelease(u, w) }, pad) }
-            composable("wishlist") { WishlistScreen(games, uscite, usato, open, { vm.bought(it) }, pad) }
+            composable("wishlist") { WishlistScreen(games, uscite, usato, openFrom("wl"), { vm.bought(it) }, { root.navigate("occasioni") }, { root.navigate("programma") }, pad) }
             composable("statistiche") { StatsScreen(games, obiettivo, vm::setObiettivo, pad) }
             composable("impostazioni") {
                 SettingsScreen(

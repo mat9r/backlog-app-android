@@ -46,6 +46,8 @@ data class GuideData(
     val diario: List<VoceDiario> = emptyList(),
     /** ultime mappe aperte, dalla più recente ("Riprendi da dove eri") */
     val mappeRecenti: List<MappaRecente> = emptyList(),
+    /** il percorso da seguire, tappa per tappa */
+    val percorso: Percorso? = null,
 ) {
     fun withRecentMap(m: MappaRecente) = copy(mappeRecenti = (listOf(m) + mappeRecenti.filter { it.key != m.key }).take(12))
 

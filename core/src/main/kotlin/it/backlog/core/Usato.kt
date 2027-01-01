@@ -51,9 +51,12 @@ data class UsatoResult(
 class UsatoSearch(private val net: Net, private val vintedNet: Net = Net(Net.defaultClient().newBuilder().cookieJar(MemoryCookies()).build())) {
 
     /** Un annuncio grezzo, prima dei filtri. */
-    data class Raw(val sito: String, val titolo: String, val prezzo: Double, val spedizione: Double?, val condizioni: String, val link: String, val nuovo: Boolean = false)
+    data class Raw(val sito: String, val titolo: String, val prezzo: Double, val spedizione: Double?, val condizioni: String, val link: String, val nuovo: Boolean = false, val contanti: Double? = null, val buono: Double? = null)
 
-    fun search(g: Game, today: String): UsatoResult {
+    fun search(g: Game, today: String): UsatoResult = cerca(g, today).first
+
+    /** Anche gli annunci grezzi, da cui si stima il valore di rivendita. */
+    fun cerca(g: Game, today: String, conNuovo: Boolean = true): Pair<UsatoResult, List<Raw>> {
         val q = baseTitle(g.titolo).ifEmpty { fold(g.titolo) }
         val pl = if (g.piattaforma == "Switch 2") "switch 2" else "switch"
         val siti = LinkedHashMap<String, String>()
@@ -69,8 +72,8 @@ class UsatoSearch(private val net: Net, private val vintedNet: Net = Net(Net.def
         run("CEX") { cex(q) }
         run("Subito") { subito("$q $pl") }
         run("Vinted") { vinted("$q $pl") }
-        run("Amazon") { amazon("$q $pl") }
-        return evaluate(g, raw, siti, today)
+        if (conNuovo) run("Amazon") { amazon("$q $pl") }
+        return evaluate(g, raw, siti, today) to raw
     }
 
     fun cex(q: String): List<Raw> {
@@ -118,7 +121,7 @@ class UsatoSearch(private val net: Net, private val vintedNet: Net = Net(Net.def
                 val price = b["sellPrice"].d() ?: return@mapNotNull null
                 val id = b["boxId"].s()
                 Raw("CEX", b["boxName"].s() + if (cat.contains("switch 2")) " (Switch 2)" else "", price, 2.99, "usato garantito CEX",
-                    "https://it.webuy.com/product-detail?id=${NintendoEu.enc(id)}")
+                    "https://it.webuy.com/product-detail?id=${NintendoEu.enc(id)}", contanti = b["cashPrice"].d(), buono = b["exchangePrice"].d())
             }
         }
 
@@ -205,13 +208,15 @@ class UsatoSearch(private val net: Net, private val vintedNet: Net = Net(Net.def
 
         private fun r2(d: Double) = round(d * 100) / 100
 
+        /** Gli annunci che riguardano davvero questo gioco. */
+        fun validi(g: Game, raw: List<Raw>): List<Raw> = raw.filter { r ->
+            relevant(g.titolo, r.titolo) && !EXCLUDE.containsMatchIn(r.titolo) && r.prezzo > 3.0 &&
+                !(g.piattaforma == "Switch" && Regex("(?i)switch 2|2 edition").containsMatchIn(r.titolo))
+        }
+
         /** Filtri, totale con spedizione, scelta delle 6 migliori e consiglio (stesse regole della versione web). */
         fun evaluate(g: Game, raw: List<Raw>, siti: Map<String, String>, today: String): UsatoResult {
-            val isSw1 = g.piattaforma == "Switch"
-            val ok = raw.filter { r ->
-                relevant(g.titolo, r.titolo) && !EXCLUDE.containsMatchIn(r.titolo) && r.prezzo > 3.0 &&
-                    !(isSw1 && Regex("(?i)switch 2|2 edition").containsMatchIn(r.titolo))
-            }
+            val ok = validi(g, raw)
             val nuovo = ok.filter { it.nuovo }.minByOrNull { it.prezzo }?.let { Nuovo(it.prezzo, it.sito, it.link) }
             val offerte = ok.filter { !it.nuovo }.map { r ->
                 val (sped, stima) = when (r.sito) {

@@ -204,7 +204,7 @@ private fun PathSteps(g: Game, data: GuideData, p: Percorso, onPage: (String, St
                             IconButton({ edit { q -> q.copy(tappe = q.tappe.filter { it.id != t.id }) } }) { Icon(Icons.Filled.Clear, "Togli la tappa") }
                         }
                     }
-                    if (!editing && visible && (current || open == t.id)) StepDetails(g, data, p, t, onPage, onSpot) { mark(t, true) 
+                    if (!editing && visible && (current || open == t.id)) StepDetails(g, data, p, t, onPage, onSpot) { mark(t, true) }
                 }
             }
         }

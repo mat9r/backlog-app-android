@@ -29,7 +29,7 @@ class LettoreTest {
             val t0 = System.currentTimeMillis()
             val l = Lettore.leggi(app, file(b, "scaffale.jpg"), girata = true); val t1 = System.currentTimeMillis()
             val vm = MainViewModel(app); val cat = app.repo.catalog(); val t2 = System.currentTimeMillis()
-            val r = l.flatMap { x -> Foto.giochi(x) { q -> vm.perFoto(cat, q, "Switch") } }.sortedByDescending { it.sicuro }.distinctBy { titleKey(it.hit.titolo) }
+            val r = l.flatMap { x -> Foto.giochi(x, vm.perFoto(cat, "Switch")) }.sortedByDescending { it.sicuro }.distinctBy { titleKey(it.hit.titolo) }
             Log.i("PROVA", "PROVA verticale=$side lettura ${t1 - t0} ms, titoli ${System.currentTimeMillis() - t2} ms: " + r.map { (if (it.sicuro) "" else "?") + it.hit.titolo })
             Log.i("PROVA", "PROVA righe " + l.map { x -> x.map { it.testo }.take(9) })
         }

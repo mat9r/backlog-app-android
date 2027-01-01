@@ -35,6 +35,7 @@ class BacklogApp : Application(), ImageLoaderFactory {
         offline = OfflineStore(this)
         guide = GuideRepo(this, repo, offline)
         sessions = SessionManager(this, repo, guide)
+        mercato = it.backlog.app.data.Mercato(this, repo)
         runCatching { androidx.work.WorkManager.initialize(this, androidx.work.Configuration.Builder().build()) }
         runCatching { Updater.scheduleVersionCheck(this) }
         runCatching { Updater.schedule(this) }

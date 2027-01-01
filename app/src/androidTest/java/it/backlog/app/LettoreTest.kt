@@ -14,7 +14,7 @@ class LettoreTest {
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as BacklogApp
     private fun file(b: Bitmap, n: String): Uri { val f = File(app.cacheDir, n); f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 70, it) }; return Uri.fromFile(f) }
 
-    @Test fun prova() = runBlocking {
+    @Test fun prova(): Unit = runBlocking {
         val t = listOf("SPLATOON 3", "METROID DREAD", "The Legend of Zelda: Breath of the Wild", "Hollow Knight", "Pikmin 4", "Mario Kart 8 Deluxe", "Xenoblade Chronicles 3", "Kirby e la terra perduta")
         val fonts = listOf(Typeface.DEFAULT_BOLD, Typeface.SERIF, Typeface.create("sans-serif-condensed", Typeface.BOLD))
         val colors = listOf(0xFFCC2222.toInt(), 0xFF224488.toInt(), 0xFF333333.toInt(), 0xFFEEEEEE.toInt())

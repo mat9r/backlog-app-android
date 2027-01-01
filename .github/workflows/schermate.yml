@@ -17,7 +17,7 @@ jobs:
           grep "^e: " log.txt || true
           for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A14 "<failure" $f | cut -c1-250; grep "PASSO" $f | cut -c1-500; done || true
           echo FINE-ESITO
-          for f in app/build/schermate/*.png; do echo "IMG $f"; base64 -w 4000 $f; echo FINEIMG; done || true
+          for f in $(ls app/build/schermate/*.png 2>/dev/null); do echo "IMG $f"; base64 -w 4000 $f; echo FINEIMG; done || true
   emulatore:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -40,6 +40,7 @@ jobs:
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w it.backlog.app.test/androidx.test.runner.AndroidJUnitRunner > esito.txt 2>&1 || true
             adb logcat -d | grep "PROVA" | sed "s/.*PROVA/PROVA/" >> esito.txt || true
+            adb shell pm grant it.backlog.app android.permission.POST_NOTIFICATIONS || true
             adb shell am start -W it.backlog.app/.MainActivity >> esito.txt 2>&1 || true
             sleep 6
             adb exec-out screencap -p > app/build/vera.png || true

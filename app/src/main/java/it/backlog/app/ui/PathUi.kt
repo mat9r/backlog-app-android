@@ -114,7 +114,7 @@ private fun PathChooser(g: Game, data: GuideData, canCancel: Boolean, onDone: ()
                         Column(Modifier.weight(1f)) {
                             Text(t.p.titolo.substringAfterLast(':'), fontWeight = FontWeight.Bold)
                             Hint("${t.p.tipo.label} · ${t.p.tappe.size} tappe · ${t.wiki}")
-                            Hint("Comincia da: " + t.p.tappe.take(2).joinToString(", ") { it.titolo })
+                            Hint(if (t.p.ordinato) "Comincia da: " + t.p.tappe.take(2).joinToString(", ") { it.titolo } else "Le missioni ci sono, l'ordine no: lo sistemi tu")
                         }
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -231,7 +231,7 @@ private fun StepDetails(g: Game, data: GuideData, p: Percorso, t: Tappa, onPage:
     var openGroup by rememberSaveable(t.id) { mutableStateOf<String?>(null) }
     var spotMsg by remember(t.id) { mutableStateOf<String?>(null) }
     fun spot(name: String) { scope.launch { spotMsg = "Cerco sulle mappe…"; val s = runCatching { guide.cercaSuMappa(g, name) }.getOrNull(); if (s != null) { spotMsg = null; onSpot(s) } else spotMsg = "Nessuna mappa ha un segnaposto per \"${name.substringAfterLast('#')}\"." } }
-    LaunchedEffect(t.id) { if (api != null && page != null) { failed = false; d = runCatching { guide.tappa(api, page) }.onFailure { failed = true }.getOrNull() } }
+    LaunchedEffect(t.id) { if (api != null && page != null) { failed = false; d = runCatching { guide.tappa(g, api, page) }.onFailure { failed = true }.getOrNull() } }
     val have = remember(data.checklist) { data.checklist.filter { it.fatto }.map { fold(it.pagina ?: it.testo) }.toSet() }
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val x = d

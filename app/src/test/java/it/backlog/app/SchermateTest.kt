@@ -36,7 +36,7 @@ abstract class Base(private val tag: String) {
     @Test fun schermate() {
         androidx.test.espresso.IdlingPolicies.setMasterPolicyTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
         val app = ApplicationProvider.getApplicationContext<BacklogApp>()
-        val er = Game("er", "Elden Ring", Stato.IN_CORSO.key, "PC", ore = 34.0, stima = 60.0, inizio = "2026-12-01", genere = "RPG", sviluppatore = "FromSoftware", anno = 2022, priorita = 3, voto = 5, note = "Tornare a Caelid con la spada +9.", hltb = Hltb(1, "Elden Ring", 60.0, 101.0, 135.0, 92))
+        val er = Game("er", "Elden Ring", Stato.IN_CORSO.key, "PC", ore = 34.0, stima = 60.0, inizio = "2026-12-01", genere = "RPG", aggiunto = 99, sviluppatore = "FromSoftware", anno = 2022, priorita = 3, voto = 5, note = "Tornare a Caelid con la spada +9.", hltb = Hltb(1, "Elden Ring", 60.0, 101.0, 135.0, 92))
         val games = listOf(er,
             Game("hk", "Hollow Knight", Stato.DA_GIOCARE.key, "Switch", formato = "Fisico", stima = 27.0, priorita = 2, aggiunto = 5),
             Game("zt", "The Legend of Zelda: Tears of the Kingdom", Stato.IN_CORSO.key, "Switch", formato = "Fisico", ore = 20.0, stima = 59.0, inizio = "2026-11-01", aggiunto = 4),
@@ -59,10 +59,10 @@ abstract class Base(private val tag: String) {
                 shot("libreria")
                 // a metà del passaggio: la copertina è in volo
                 rule.mainClock.autoAdvance = false
-                rule.onAllNodesWithText("Hollow Knight", substring = true)[0].performClick()
+                rule.onAllNodesWithText("Elden Ring", substring = true)[0].performClick()
                 rule.mainClock.advanceTimeBy(130); shot("volo-130"); rule.mainClock.advanceTimeBy(130); shot("volo-260")
                 rule.mainClock.autoAdvance = true; idle(2.0); shot("scheda")
-                back(1.0); shot("ritorno"); tap("Elden Ring", 3.0); shot("scheda-piena"); tap("Modifica"); shot("modifica"); back(); back(1.0)
+                tap("Modifica"); shot("modifica"); back(); back(1.0)
                 tap("In gioco"); idle(1.0); shot("ingioco"); tap("Il tuo programma", 2.0); shot("programma"); back()
                 tap("Statistiche", 2.0); shot("statistiche"); tap("Impostazioni", 1.5, desc = true); shot("impostazioni")
             }
@@ -80,7 +80,7 @@ abstract class Base(private val tag: String) {
                 tap("In gioco"); tap("Continua", 4.0, last = false)
                 tap("Mappe", 6.0); tap("Comunità", 4.0); shot("comunita"); tap("Le mie", 1.0); tap("La mia mappa", 5.0, last = false); shot("mappa"); tap("Condividi", 1.5, desc = true); shot("condividi")
                 tap("Chiudi", 1.0); back(); tap("Inquadra", 1.5, desc = true); shot("inquadra"); back(); back()
-                tap("Libreria"); tap("Aggiungi gioco", 1.5, desc = true); shot("nuovo"); tap("foto", 1.5); shot("da-foto")
+                tap("Libreria"); tap("Aggiungi gioco", 1.5, desc = true); shot("nuovo"); tap("Aggiungi tanti", 1.5); shot("da-foto")
             }
         }
     }

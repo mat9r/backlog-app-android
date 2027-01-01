@@ -5,7 +5,7 @@ jobs:
   s:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { include: [{ t: FinestraTest, p: x }, { t: TelefonoTest, p: a }, { t: TelefonoTest, p: b }, { t: TelefonoTest, p: d }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ t: TelefonoTest, p: a }, { t: TelefonoTest, p: b }, { t: TelefonoTest, p: d }, { t: LungaTest, p: a }] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

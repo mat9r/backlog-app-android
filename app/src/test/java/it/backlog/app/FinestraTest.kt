@@ -28,7 +28,7 @@ class FinestraTest {
         IdlingPolicies.setMasterPolicyTimeout(6, TimeUnit.SECONDS)
         val app = ApplicationProvider.getApplicationContext<BacklogApp>()
         val v = mutableStateOf(""); var n = 0
-        val pm = PersonalMap("m", "Mia", "file:///x.jpg", fonte = "")
+        val pm = PersonalMap("m", "Mia", "file:///x.jpg", fonte = "", segnaposti = listOf(InteractiveMap.Marker("1", "boss", .5, .5, "Boss")))
         rule.setContent { BacklogTheme { key(v.value) { SideEffect { n++ }; when (v.value) {
             "intera" -> ShareMapDialog("er", pm) {}
             "intera-wiki" -> ShareMapDialog("er", pm.copy(fonte = "https://x.fandom.com/wiki/Y")) {}

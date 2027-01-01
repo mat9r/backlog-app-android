@@ -18,20 +18,23 @@ import kotlin.coroutines.resumeWithException
 
 /** Legge il testo di una foto direttamente sul telefono: l'immagine non viene mandata da nessuna parte. */
 object Lettore {
-    /** [girata]: prova anche con la foto girata, per i titoli scritti in verticale sui dorsi. -> una lista di righe per ogni verso */
+    /** I dorsi in verticale si leggono già così. [girata]: se non si legge quasi niente, prova a girare la foto. -> una lista di righe per ogni verso */
     suspend fun leggi(ctx: Context, uri: Uri, girata: Boolean = false): List<List<RigaFoto>> {
         val bmp = withContext(Dispatchers.IO) { carica(ctx, uri, 2600) }
         val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
-            return (if (girata) listOf(0, 90, 270) else listOf(0)).map { rot ->
+            val out = ArrayList<List<RigaFoto>>()
+            for (rot in if (girata) listOf(0, 90, 270) else listOf(0)) {
+                if ((out.firstOrNull()?.size ?: 0) >= 3) break
                 val t = suspendCancellableCoroutine { c ->
                     client.process(InputImage.fromBitmap(bmp, rot)).addOnSuccessListener { r -> if (c.isActive) c.resume(r) }.addOnFailureListener { e -> if (c.isActive) c.resumeWithException(e) }
                 }
-                t.textBlocks.flatMap { b -> b.lines }.map { l ->
+                out += t.textBlocks.flatMap { b -> b.lines }.map { l ->
                     val box = l.boundingBox
                     RigaFoto(l.text, if (box == null) 1f else minOf(box.height(), box.width()).toFloat())
                 }
             }
+            return out
         } finally { client.close() }
     }
 

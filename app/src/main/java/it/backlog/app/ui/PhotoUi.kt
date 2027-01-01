@@ -112,7 +112,7 @@ fun InquadraScreen(gameId: String, onBack: () -> Unit, onPage: (String, String) 
             val api = data.wikiApi
             if (hits.isNotEmpty() && api != null) {
                 item(key = "h") { Heading("Ho trovato") }
-                items(hits, key = { "p" + it.nome }) { h -> PageRow(h.nome, if (fold(h.letto) == fold(h.nome)) null else "Letto: " + h.letto) { onPage(api, h.nome) } }
+                items(hits, key = { "p" + it.nome }) { h -> PageRow(h.nome, if (fold(h.letto) == fold(h.nome)) null else "Letto: " + h.letto) { onPage(h.api ?: api, h.nome) } }
             }
             val l = lines
             if (l != null && busy.isEmpty()) {
@@ -154,7 +154,7 @@ fun FotoGiochiScreen(vm: MainViewModel, onBack: () -> Unit) {
             try {
                 val all = Lettore.leggi(ctx, u, girata = true)
                 val cat = vm.repo.catalog()
-                val r = withContext(Dispatchers.Default) { all.flatMap { l -> Foto.giochi(l) { q -> vm.perFoto(cat, q, plat) } } }
+                val r = withContext(Dispatchers.Default) { val find = vm.perFoto(cat, plat); all.flatMap { l -> Foto.giochi(l, find) } }
                 // più foto si sommano
                 val new = r.sortedByDescending { it.sicuro }.distinctBy(::key).filter { n -> found.none { key(it) == key(n) } }
                 found = found + new; off = off + new.filter { !it.sicuro || key(it) in have }.map(::key)

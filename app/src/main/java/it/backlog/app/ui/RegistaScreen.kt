@@ -185,7 +185,7 @@ fun MercatoScreen(vm: MainViewModel, onBack: () -> Unit, onOpen: (String) -> Uni
         }
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item(key = "h1") { Column { Heading("Migliorati su Switch 2"); Hint(if (ups.isNotEmpty()) "Giochi Switch che hai già e che hanno una versione migliorata." else if (refreshing || m.upgradeQuando.isEmpty()) "Controllo i tuoi giochi…" else "Nessuno dei tuoi giochi Switch ha una versione migliorata da scaricare, per ora.") } }
+            item(key = "h1") { Column { Heading("Migliorati su Switch 2"); Hint(if (ups.isNotEmpty()) "Giochi Switch che hai già e che hanno una versione migliorata." else if (refreshing) "Controllo i tuoi giochi…" else if (m.upgradeQuando.isEmpty()) "Controllo non riuscito: riprova con l'aggiornamento in alto." else "Nessuno dei tuoi giochi Switch ha una versione migliorata da scaricare, per ora.") } }
             items(ups, key = { "u" + it.id }) { g -> UpgradeCard(m.upgrade.getValue(g.id), Modifier.animateItem(), title = g.titolo) { vm.hideUpgrade(g.id) } }
             if (pass) {
                 item(key = "h2") { Column(Modifier.padding(top = 8.dp)) { Heading("Già nel tuo Game Pass"); Hint(if (inPass.isEmpty()) "Nessun gioco del backlog o della wishlist è su PC Game Pass." else "Non serve comprarli: li giochi su PC con l'abbonamento.") } }

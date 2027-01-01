@@ -10,6 +10,12 @@ object Foto {
     private val NOISE = Regex("(?i)^(nintendo( switch( 2)?)?|switch|playstation|ps[45]|xbox|pegi|www\\..*|only on.*|game ?key.*|hac.*|bee.*|[0-9 .,:/%€$-]+|deluxe|edition|play|gioca|continua|installa|aggiorna|libreria|store|home|opzioni|menu|esci|ok)$")
     private fun clean(s: String) = s.replace(Regex("[™®©|_•·]"), " ").replace(Regex("\\s+"), " ").trim()
 
+    /** "SPLAT0ON" -> "SPLATOON", "Pikmin4" -> "Pikmin 4": gli scambi tipici tra lettere e numeri. */
+    private fun raddrizza(s: String) = s.replace(Regex("(?<=\\p{L})[015]+(?=\\p{L})")) { m -> m.value.map { c -> when (c) { '0' -> 'o'; '1' -> 'l'; else -> 's' } }.joinToString("") }
+        .replace(Regex("(?<=\\p{L})(?=\\d)"), " ")
+    /** Sui dorsi il nome della console è sulla stessa riga del titolo. */
+    private val CONSOLE = Regex("(?i)^(nintendo\\s*switch(\\s*2(?=\\s))?(?!\\s+sports)|playstation\\s*\\d?|ps[45]|xbox( one| series x)?)\\s+(?=\\S)|\\s+nintendo\\s*switch(\\s*2)?$")
+
     // ---------------------------------------------------------------- tanti giochi da una foto
     data class Riconosciuto(val letto: String, val hit: CatalogHit, val sicuro: Boolean)
 
@@ -18,14 +24,14 @@ object Foto {
      * copertine e sui dorsi un titolo occupa spesso due righe.
      */
     fun giochi(righe: List<RigaFoto>, cerca: (String) -> List<CatalogHit>): List<Riconosciuto> {
-        val l = righe.map { it.copy(testo = clean(it.testo)) }.filter { r -> r.testo.count(Char::isLetterOrDigit) >= 3 && !NOISE.matches(r.testo) }.take(160)
+        val l = righe.map { it.copy(testo = raddrizza(clean(it.testo)).let { t -> if (NOISE.matches(t)) t else t.replace(CONSOLE, "") }) }.filter { r -> r.testo.count(Char::isLetterOrDigit) >= 3 && !NOISE.matches(r.testo) }.take(160)
         data class C(val from: Int, val to: Int, val text: String, val hit: CatalogHit, val score: Double)
         val all = ArrayList<C>()
         for (i in l.indices) for (n in 1..3) {
             if (i + n > l.size) break
             val t = l.subList(i, i + n).joinToString(" ") { it.testo }
             if (t.length !in 3..90) continue
-            val best = cerca(t).maxOfOrNull { h -> somiglia(t, h.titolo) to h.titolo.length }?.let { b -> cerca(t).first { somiglia(t, it.titolo) to it.titolo.length == b } to b.first } ?: continue
+            val best = cerca(t).map { h -> h to somiglia(t, h.titolo) }.maxWithOrNull(compareBy<Pair<CatalogHit, Double>> { it.second }.thenByDescending { it.first.titolo.length }) ?: continue
             // una parola sola ("Inside", "Journey") deve essere scritta identica
             val words = fold(best.first.titolo).split(" ").size
             val min = if (words == 1) 0.99 else if (words == 2) 0.88 else 0.8
@@ -41,10 +47,9 @@ object Foto {
         return out.sortedBy { r -> l.indexOfFirst { r.letto.startsWith(it.testo) } }
     }
 
-    private fun Iterable<CatalogHit>.maxOfOrNull(f: (CatalogHit) -> Pair<Double, Int>): Pair<Double, Int>? = map(f).maxWithOrNull(compareBy<Pair<Double, Int>> { it.first }.thenByDescending { it.second })
-
     /** Quanto un testo letto male somiglia a un nome: 1 = uguale. Conta le lettere da cambiare (la lettura scambia 0/O, l/I, rn/m). */
-    fun somiglia(letto: String, nome: String): Double {
+    fun somiglia(x: String, y: String): Double {
+        val letto = raddrizza(x); val nome = raddrizza(y)
         val a = ocr(letto); val b = ocr(nome)
         if (a.isEmpty() || b.isEmpty()) return 0.0
         if (a == b) return 1.0
@@ -65,7 +70,7 @@ object Foto {
     }
 
     // ---------------------------------------------------------------- inquadra lo schermo
-    data class Trovato(val nome: String, val letto: String, val punti: Double)
+    data class Trovato(val nome: String, val letto: String, val punti: Double, /** la wiki della pagina, se non è quella principale (di solito la versione italiana) */ val api: String? = null)
 
     /** Frasi da provare, dalla più promettente: le righe corte scritte in grande (nome del boss, della zona, dell'oggetto). */
     fun frasi(righe: List<RigaFoto>, n: Int = 12): List<String> {
@@ -96,21 +101,29 @@ object Foto {
         return out.sortedByDescending { it.punti }.take(12)
     }
 
+    /** "Margit, Presagio Caduto", "Godrick l'Innestato" -> il nome proprio, che è uguale in tutte le lingue. */
+    internal fun nomeProprio(s: String): String? = Regex("^(\\p{Lu}[\\p{L}'’-]{3,})(?:,\\s|\\s(?:il|lo|la|i|gli|le|the|of|di|del|della|dell['’]\\p{L}+)\\s|\\s(?:l|dell)['’])").find(s)?.groupValues?.get(1)
+
     /**
      * Cerca nella wiki le scritte lette sullo schermo. Con il gioco in italiano si prova anche la versione italiana
-     * della wiki, che dice il nome inglese della stessa pagina. [mie] toglie le pagine di altri giochi.
+     * della wiki, che dice il nome inglese della stessa pagina (se non lo dice, si tiene la pagina italiana). [mie] toglie le pagine di altri giochi.
      */
     fun nellaWiki(net: Net, w: MediaWiki, righe: List<RigaFoto>, mie: (List<String>) -> List<String>): List<Trovato> {
         val it = if ("fandom.com/api.php" in w.api) MediaWiki(net, w.api.replace("fandom.com/api.php", "fandom.com/it/api.php")) else null
         val itOk = it != null && runCatching { it.search("a", 1); true }.getOrDefault(false)
         val out = frasi(righe, 8).parallel(4, 30) { f ->
-            val a = runCatching { w.search(f, 5) }.getOrDefault(emptyList()).map { h -> Trovato(h.title, f, somiglia(f, h.title.replace(Regex("\\s*\\(.*?\\)$"), ""))) }
+            val name = nomeProprio(f)
+            fun score(t: String) = somiglia(f, t.replace(Regex("\\s*\\(.*?\\)$"), "")).let { s -> if (s < 0.78 && name != null && (fold(t) == fold(name) || nomeProprio(t)?.let(::fold) == fold(name))) 0.78 else s }
+            fun hits(x: MediaWiki, n: Int) = (runCatching { x.search(f, n) }.getOrDefault(emptyList()) + (if (name == null) emptyList() else runCatching { x.search(name, n) }.getOrDefault(emptyList()))).map { it.title }.distinct()
+            val a = hits(w, 5).map { t -> Trovato(t, f, score(t)) }
             val b = if (!itOk) emptyList() else runCatching {
-                it!!.search(f, 3).map { h -> h.title to somiglia(f, h.title) }.filter { p -> p.second >= 0.75 }.mapNotNull { (t, s) -> it.altraLingua(t, "en")?.let { en -> Trovato(en, f, s) } }
+                hits(it!!, 4).map { t -> t to score(t) }.filter { p -> p.second >= 0.75 }.map { (t, s) -> it.altraLingua(t, "en")?.let { en -> Trovato(en, f, s) } ?: Trovato(t, f, s - 0.02, it.api) }
             }.getOrDefault(emptyList())
             a + b
-        }.filterNotNull().flatten().filter { it.punti >= 0.72 }.sortedByDescending { it.punti }.distinctBy { fold(it.nome) }
-        val ok = mie(out.map { it.nome }).toSet()
-        return out.filter { it.nome in ok }.take(8)
+        }.filterNotNull().flatten().filter { it.punti >= 0.72 }.filter { "/" !in it.nome && "disambig" !in it.nome }
+            .sortedWith(compareByDescending<Trovato> { it.punti }.thenBy { it.nome.length })
+            .distinctBy { it.letto + fold(it.nome.replace(Regex("\\s*\\(.*?\\)$"), "")) }.distinctBy { fold(it.nome) }
+        val ok = mie(out.filter { it.api == null }.map { it.nome }).toSet()
+        return out.filter { it.api != null || it.nome in ok }.take(8)
     }
 }

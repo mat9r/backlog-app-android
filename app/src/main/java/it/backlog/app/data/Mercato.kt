@@ -17,6 +17,7 @@ import it.backlog.core.Upgrade
 import it.backlog.core.UsatoSearch
 import it.backlog.core.Valore
 import it.backlog.core.titleKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,7 +115,7 @@ class Mercato(private val ctx: Context, private val repo: Repo) {
                 m.copy(prezzi = next, cercati = m.cercati + tried)
             }
             esito("Prezzi eShop", true, "${got.size} prezzi letti dal negozio italiano")
-        } catch (e: Exception) { esito("Prezzi eShop", false, why(e)) } finally { busy.value = "" }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { esito("Prezzi eShop", false, why(e)) } finally { busy.value = "" }
     }
 
     /** Giochi Switch che hai e che hanno una versione migliorata per Switch 2. -> quelli nuovi rispetto all'ultima volta */
@@ -134,7 +135,7 @@ class Mercato(private val ctx: Context, private val repo: Repo) {
             update { it.copy(upgrade = next, upgradeQuando = if (forza || vecchio(cur.upgradeQuando, 7)) oggi() else it.upgradeQuando) }
             esito("Upgrade Switch 2", true, if (next.size == 1) "1 tuo gioco ha una versione migliorata" else "${next.size} tuoi giochi hanno una versione migliorata")
             next.filter { (id, u) -> first || cur.upgrade[id]?.nsuid != u.nsuid }.mapNotNull { (id, u) -> games.firstOrNull { it.id == id }?.let { it to u } }
-        } catch (e: Exception) { esito("Upgrade Switch 2", false, why(e)); emptyList() } finally { busy.value = "" }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { esito("Upgrade Switch 2", false, why(e)); emptyList() } finally { busy.value = "" }
     }
 
     /** Catalogo di PC Game Pass. */
@@ -145,7 +146,7 @@ class Mercato(private val ctx: Context, private val repo: Repo) {
             val c = GamePass(net).catalogo(load().gamePass, oggi())
             update { it.copy(gamePass = c) }
             esito("PC Game Pass", true, "${c.titoli.size} giochi, ${c.inUscita.size} in uscita")
-        } catch (e: Exception) { esito("PC Game Pass", false, why(e)) } finally { busy.value = "" }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { esito("PC Game Pass", false, why(e)) } finally { busy.value = "" }
     }
 
     /** Un gioco che potresti giocare senza comprarlo (non ce l'hai già in altro modo). */
@@ -174,6 +175,6 @@ class Mercato(private val ctx: Context, private val repo: Repo) {
                 else m.copy(valori = m.valori + (g.id to (m.valori[g.id]?.con(v) ?: v)), senzaValore = m.senzaValore - g.id)
             }
             _data.value.valori[g.id].takeIf { v != null }
-        } catch (e: Exception) { null } finally { busy.value = "" }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { null } finally { busy.value = "" }
     }
 }

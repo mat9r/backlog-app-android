@@ -237,11 +237,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Titoli del catalogo che possono corrispondere a una scritta letta in una foto: anche con qualche lettera sbagliata. */
-    fun perFoto(cat: Catalog, q: String, plat: String): List<CatalogHit> {
+    fun perFoto(cat: Catalog, plat: String): (String) -> List<CatalogHit> {
         val family = if (plat.startsWith("Switch")) setOf("Switch", "Switch 2") else setOf("PC", "Steam Deck")
-        val words = fold(q).split(" ").filter { it.length >= 4 }.sortedByDescending { it.length }
+        val seen = HashMap<String, List<CatalogHit>>()
+        fun find(s: String, n: Int) = seen.getOrPut("$n|$s") { cat.search(s, plat, n).filter { it.piattaforma in family } }
         // il titolo intero, poi le parole più lunghe una alla volta: se una è letta male si trova con l'altra
-        return (cat.search(q, plat, 8) + words.take(3).flatMap { cat.search(it, plat, 40) }).filter { it.piattaforma in family }.distinctBy { it.titolo + it.piattaforma }
+        return { q -> (find(q, 8) + fold(q).split(" ").filter { it.length >= 4 }.sortedByDescending { it.length }.take(2).flatMap { find(it, 40) }).distinctBy { it.titolo + it.piattaforma } }
     }
 
     /** Aggiunge i giochi riconosciuti in una foto, saltando quelli che ci sono già. */

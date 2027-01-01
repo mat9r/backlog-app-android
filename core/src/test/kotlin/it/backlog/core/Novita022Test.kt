@@ -138,6 +138,14 @@ class Novita022Test {
         val r = Foto.giochi(listOf("NINTENDO SWITCH", "SPLAT00N 3", "The Legend of Zelda", "Breath of the Wild", "METROlD DREAD", "Inslde out", "PEGI", "12").map { RigaFoto(it) }, cat).map { it.hit.titolo }
         assertEquals(listOf("Splatoon 3", "The Legend of Zelda: Breath of the Wild", "Metroid Dread"), r)
     }
+    @Test fun fotoDorsi() {
+        val cat = cerca(listOf("Splatoon 2", "Splatoon 3", "Pikmin 3", "Pikmin 4", "Metroid Dread", "Mario Kart World", "Nintendo Switch Sports", "Kirby e la terra perduta"))
+        val r = Foto.giochi(listOf("NINTENDO SWITCH SPLAT0ON 3", "Pikmin4", "NINTENDO SWITCH METROID DREAD", "NINTENDO SWITCH 2 Mario Kart World", "Nintendo Switch Sports", "Kirby e la terra perduta NINTENDO SWITCH").map { RigaFoto(it) }, cat).map { it.hit.titolo }
+        assertEquals(setOf("Splatoon 3", "Pikmin 4", "Metroid Dread", "Mario Kart World", "Nintendo Switch Sports", "Kirby e la terra perduta"), r.toSet())
+        assertEquals("Margit", Foto.nomeProprio("Margit, Presagio Caduto")); assertEquals("Godrick", Foto.nomeProprio("Godrick l'Innestato")); assertEquals("Margit", Foto.nomeProprio("Margit il Presagio implacabile"))
+        assertEquals(null, Foto.nomeProprio("Spada Suprema"))
+    }
+
     @Test fun schermoInquadrato() {
         val names = listOf("Malenia, Blade of Miquella", "Limgrave", "Margit, the Fell Omen", "Club", "Torrent (Horse)")
         val l = listOf(RigaFoto("Malenia, Blade of Miquel1a", 40f), RigaFoto("Benvenuto a Limgrave, viandante.", 12f), RigaFoto("HP 120", 9f))

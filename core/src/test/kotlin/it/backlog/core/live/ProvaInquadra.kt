@@ -12,6 +12,6 @@ class ProvaInquadra {
     fun esegui(spec: String) {
         val (api, r) = spec.split("=", limit = 2); val net = Net(); val t0 = System.currentTimeMillis()
         val l = Foto.nellaWiki(net, MediaWiki(net, api), r.split("|").map { RigaFoto(it, 20f) }) { it }
-        println("$api $r -> ${l.map { "${it.letto} => ${it.nome} ${"%.2f".format(it.punti)}" }} ${System.currentTimeMillis() - t0} ms")
+        println("$api $r -> ${l.map { "${it.letto} => ${it.nome}${if (it.api != null) " (wiki italiana)" else ""} ${"%.2f".format(it.punti)}" }} ${System.currentTimeMillis() - t0} ms")
     }
 }
